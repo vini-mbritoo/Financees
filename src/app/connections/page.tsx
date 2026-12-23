@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Link2, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { Badge, Button, Card, Field, MoneyValue, Select, Skeleton } from "@/components/ui/primitives";
+import { Badge, Button, Card, Field, Input, MoneyValue, Select, Skeleton } from "@/components/ui/primitives";
 import { formatDateBR } from "@/lib/dates";
 import type {
   AccountRecord,
@@ -43,6 +43,7 @@ export default function ConnectionsPage() {
 
   const [connectingBank, setConnectingBank] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [manualItemId, setManualItemId] = useState("");
   const [ofMsg, setOfMsg] = useState<string | null>(null);
   const [ofErr, setOfErr] = useState<string | null>(null);
 
@@ -121,13 +122,20 @@ export default function ConnectionsPage() {
       const widget = new PluggyConnect({
         connectToken: json.data.accessToken as string,
         includeSandbox: true,
+        language: "pt",
+        theme: "dark",
+        forceOauthInBrowser: true,
         onSuccess: async (payload: { item: { id: string } }) => {
           setConnectingBank(false);
           await runSync(payload.item.id);
         },
-        onError: () => {
+        onError: (err?: { message?: string; code?: string }) => {
           setConnectingBank(false);
-          setOfErr("Não foi possível concluir a autorização bancária.");
+          setOfErr(
+            err?.message ||
+              err?.code ||
+              "Não foi possível concluir a autorização bancária.",
+          );
         },
         onClose: () => {
           setConnectingBank(false);
@@ -261,7 +269,47 @@ export default function ConnectionsPage() {
             </p>
           )}
 
-          {!pluggyConfigured && (
+          {pluggyConfigured ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cleaned = manualItemId.trim();
+                if (!cleaned) return;
+                await runSync(cleaned);
+                setManualItemId("");
+              }}
+              className="rounded-lg border border-border-subtle bg-elevated p-3.5 space-y-2.5"
+            >
+              <div>
+                <p className="text-xs font-medium text-text-primary">
+                  Já conectou seu banco no Pluggy Passport?
+                </p>
+                <p className="text-[11px] text-text-secondary">
+                  Ative <strong>Acesso via API</strong> em <strong>passport.pluggy.ai</strong>,
+                  cole o <strong>Item ID</strong> do banco abaixo e clique em vincular para
+                  puxar saldos, cartões, transações e investimentos automaticamente.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  value={manualItemId}
+                  onChange={(e) => setManualItemId(e.target.value)}
+                  placeholder="Cole o Item ID do banco conectado no passport.pluggy.ai"
+                  aria-label="Item ID do Pluggy Passport"
+                />
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={!manualItemId.trim() || syncingId !== null}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${syncingId !== null ? "animate-spin" : ""}`}
+                  />
+                  Vincular e sincronizar
+                </Button>
+              </div>
+            </form>
+          ) : (
             <div className="rounded-lg border border-border-subtle bg-elevated px-3.5 py-3 text-xs text-text-secondary space-y-1.5">
               <div className="flex items-center gap-2 font-medium text-text-primary">
                 <ShieldCheck className="h-4 w-4 text-accent shrink-0" />
