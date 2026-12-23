@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { detectFinancialInsights } from "@/server/services/insights-engine";
+import { DEFAULT_SYSTEM_CATEGORIES } from "@/server/storage/defaults";
+import type { UserFinancialSnapshot } from "@/server/storage/types";
+
+function emptySnapshot(): UserFinancialSnapshot {
+  return {
+    profile: null,
+    connections: [],
+    accounts: [],
+    creditCards: [],
+    invoices: [],
+    categories: DEFAULT_SYSTEM_CATEGORIES,
+    transactions: [],
+    recurringItems: [],
+    investments: [],
+    investmentSnapshots: [],
+    budgets: [],
+    goals: [],
+    insights: [],
+    importBatches: [],
+    chatSessions: [],
+    chatMessages: [],
+  };
+}
+
+describe("insights-engine (Pierre-style alerts)", () => {
+  it("detects possible duplicate charges within 48h and untracked recurring items", () => {
+    const snap = emptySnapshot();
+    snap.transactions = [
+      {
+        id: "t1",
+        userId: "u1",
+        accountId: "a1",
+        creditCardId: null,
+        invoiceId: null,
+        categoryId: "10000000-0000-4000-8000-000000000015",
+        type: "expense",
+        amountCents: 3990,
+        description: "Streaming X",
+        merchantNormalized: "streaming x",
+        occurredAt: "2026-12-10",
+        competenceDate: "2026-12-10",
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        transferGroupId: null,
+        status: "posted",
+        source: "manual",
+        externalId: null,
+        importBatchId: null,
+        notes: null,
+        createdAt: "2026-12-10T10:00:00Z",
+      },
+      {
+        id: "t2",
+        userId: "u1",
+        accountId: "a1",
+        creditCardId: null,
+        invoiceId: null,
+        categoryId: "10000000-0000-4000-8000-000000000015",
+        type: "expense",
+        amountCents: 3990,
+        description: "Streaming X",
+        merchantNormalized: "streaming x",
+        occurredAt: "2026-12-11",
+        competenceDate: "2026-12-11",
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        transferGroupId: null,
+        status: "posted",
+        source: "manual",
+        externalId: null,
+        importBatchId: null,
+        notes: null,
+        createdAt: "2026-12-11T10:00:00Z",
+      },
+      {
+        id: "t3",
+        userId: "u1",
+        accountId: "a1",
+        creditCardId: null,
+        invoiceId: null,
+        categoryId: "10000000-0000-4000-8000-000000000015",
+        type: "expense",
+        amountCents: 2990,
+        description: "App Nuvem",
+        merchantNormalized: "app nuvem",
+        occurredAt: "2026-11-15",
+        competenceDate: "2026-11-15",
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        transferGroupId: null,
+        status: "posted",
+        source: "manual",
+        externalId: null,
+        importBatchId: null,
+        notes: null,
+        createdAt: "2026-11-15T10:00:00Z",
+      },
+      {
+        id: "t4",
+        userId: "u1",
+        accountId: "a1",
+        creditCardId: null,
+        invoiceId: null,
+        categoryId: "10000000-0000-4000-8000-000000000015",
+        type: "expense",
+        amountCents: 2990,
+        description: "App Nuvem",
+        merchantNormalized: "app nuvem",
+        occurredAt: "2026-12-15",
+        competenceDate: "2026-12-15",
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        transferGroupId: null,
+        status: "posted",
+        source: "manual",
+        externalId: null,
+        importBatchId: null,
+        notes: null,
+        createdAt: "2026-12-15T10:00:00Z",
+      },
+    ];
+
+    const insights = detectFinancialInsights(snap, "2026-12", "2026-12-23");
+    expect(insights.some((i) => i.kind === "duplicate_charge")).toBe(true);
+    expect(insights.some((i) => i.kind === "forgotten_subscription")).toBe(true);
+  });
+});
