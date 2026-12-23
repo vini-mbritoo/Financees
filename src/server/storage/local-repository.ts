@@ -239,6 +239,17 @@ export class LocalFileRepository implements FinanceRepository {
     return this.load().connections.filter((x) => x.userId === userId);
   }
 
+  async findConnectionByExternalItemId(
+    provider: string,
+    externalItemId: string,
+  ): Promise<BankConnectionRecord | null> {
+    return (
+      this.load().connections.find(
+        (x) => x.provider === provider && x.externalItemId === externalItemId,
+      ) ?? null
+    );
+  }
+
   async saveConnection(
     userId: string,
     connection: BankConnectionRecord,

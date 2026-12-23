@@ -420,18 +420,54 @@ export async function syncPluggyItem(
   };
 }
 
+function safeEqualHexOrText(aRaw: string, bRaw: string): boolean {
+  const a = Buffer.from(aRaw);
+  const b = Buffer.from(bRaw);
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 export function verifyPluggyWebhookSignature(
   rawBody: string,
   signatureHeader: string | null,
+  customSecretHeader?: string | null,
 ): boolean {
-  const secret = getEnv().PLUGGY_WEBHOOK_SECRET;
-  if (!secret || !signatureHeader) return false;
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(rawBody)
-    .digest("hex");
-  const a = Buffer.from(expected);
-  const b = Buffer.from(signatureHeader.replace(/^sha256=/, "").trim());
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  const secret = getEnv().PLUGGY_WEBHOOK_SECRET?.trim();
+  if (!secret) return false;
+
+  if (customSecretHeader) {
+    const cleaned = customSecretHeader.replace(/^Bearer\s+/i, "").trim();
+    if (safeEqualHexOrText(cleaned, secret)) {
+      return true;
+    }
+  }
+
+  if (!signatureHeader) return false;
+
+  const trimmed = signatureHeader.trim();
+  if (trimmed.includes("t=") && trimmed.includes("v1=")) {
+    const parts = Object.fromEntries(
+      trimmed.split(",").map((part) => {
+        const idx = part.indexOf("=");
+        return idx > 0
+          ? [part.slice(0, idx).trim(), part.slice(idx + 1).trim()]
+          : ["", ""];
+      }),
+    );
+    const ts = Number(parts.t);
+    const v1 = parts.v1;
+    if (!Number.isFinite(ts) || !v1) return false;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (Math.abs(nowSec - ts) > 300) return false;
+
+    const rawDigest = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+    const tsDigest = crypto
+      .createHmac("sha256", secret)
+      .update(`${parts.t}.${rawBody}`)
+      .digest("hex");
+    return safeEqualHexOrText(v1, rawDigest) || safeEqualHexOrText(v1, tsDigest);
+  }
+
+  const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+  return safeEqualHexOrText(trimmed.replace(/^sha256=/, "").trim(), expected);
 }

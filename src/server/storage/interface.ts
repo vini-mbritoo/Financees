@@ -37,6 +37,7 @@ export interface FinanceRepository {
   deleteAccount(userId: string, accountId: string): Promise<boolean>;
 
   listConnections(userId: string): Promise<BankConnectionRecord[]>;
+  findConnectionByExternalItemId(provider: string, externalItemId: string): Promise<BankConnectionRecord | null>;
   saveConnection(userId: string, connection: BankConnectionRecord): Promise<BankConnectionRecord>;
   deleteConnection(userId: string, connectionId: string): Promise<boolean>;
 

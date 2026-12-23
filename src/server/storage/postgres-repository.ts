@@ -261,6 +261,35 @@ export class PostgresDrizzleRepository implements FinanceRepository {
     }));
   }
 
+  async findConnectionByExternalItemId(
+    provider: string,
+    externalItemId: string,
+  ): Promise<BankConnectionRecord | null> {
+    const rows = await this.db
+      .select()
+      .from(schema.bankConnections)
+      .where(
+        and(
+          eq(schema.bankConnections.provider, provider),
+          eq(schema.bankConnections.externalItemId, externalItemId),
+        ),
+      )
+      .limit(1);
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      userId: r.userId,
+      provider: r.provider as BankConnectionRecord["provider"],
+      institutionName: r.institutionName,
+      externalItemId: r.externalItemId,
+      status: r.status as BankConnectionRecord["status"],
+      consentExpiresAt: toIso(r.consentExpiresAt),
+      lastSyncedAt: toIso(r.lastSyncedAt),
+      createdAt: r.createdAt.toISOString(),
+    };
+  }
+
   async saveConnection(userId: string, c: BankConnectionRecord): Promise<BankConnectionRecord> {
     if (c.userId !== userId) throw new Error("FORBIDDEN");
     await this.db
