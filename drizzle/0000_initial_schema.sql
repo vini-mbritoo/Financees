@@ -296,7 +296,7 @@ DO $$
 DECLARE
   tbl text;
 BEGIN
-  FOR tbl IN ARRAY ARRAY[
+  FOREACH tbl IN ARRAY ARRAY[
     'bank_connections',
     'accounts',
     'credit_cards',

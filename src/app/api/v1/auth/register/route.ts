@@ -69,7 +69,16 @@ export async function POST(request: Request) {
           updatedAt: new Date().toISOString(),
         });
       }
-      return ok({ id: data.user?.id ?? null, email, fullName: body.fullName, mode: "supabase" }, 201);
+      return ok(
+        {
+          id: data.user?.id ?? null,
+          email,
+          fullName: body.fullName,
+          mode: "supabase",
+          needsEmailConfirmation: !data.session,
+        },
+        201,
+      );
     }
 
     if (!isLocalModeAllowed()) {

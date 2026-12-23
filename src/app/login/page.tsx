@@ -14,6 +14,7 @@ export default function LoginPage() {
   const [acceptPrivacy, setAcceptPrivacy] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [authModeInfo, setAuthModeInfo] = useState<string>("local");
 
   useEffect(() => {
@@ -36,6 +37,7 @@ export default function LoginPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
     try {
       const endpoint = mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
@@ -51,6 +53,13 @@ export default function LoginPage() {
       const json = await res.json();
       if (!res.ok) {
         setError(json.error?.message ?? "Não foi possível autenticar.");
+        return;
+      }
+      if (json.data?.needsEmailConfirmation) {
+        setInfoMessage(
+          "Conta criada! Verifique sua caixa de entrada para confirmar o e-mail e depois faça login.",
+        );
+        setMode("login");
         return;
       }
       router.push("/dashboard");
@@ -208,6 +217,15 @@ export default function LoginPage() {
                   organização pessoal, podendo exportá-los ou excluí-los a qualquer momento.
                 </span>
               </label>
+            )}
+
+            {infoMessage && (
+              <p
+                className="rounded-lg border border-accent/30 bg-[var(--accent-primary-soft)] px-3 py-2 text-xs text-accent"
+                role="status"
+              >
+                {infoMessage}
+              </p>
             )}
 
             {error && (
