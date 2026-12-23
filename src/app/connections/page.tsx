@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Link2, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, Link2, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Badge, Button, Card, Field, MoneyValue, Select, Skeleton } from "@/components/ui/primitives";
 import { formatDateBR } from "@/lib/dates";
@@ -41,6 +41,11 @@ export default function ConnectionsPage() {
   const [pluggyConfigured, setPluggyConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const [connectingBank, setConnectingBank] = useState(false);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [ofMsg, setOfMsg] = useState<string | null>(null);
+  const [ofErr, setOfErr] = useState<string | null>(null);
+
   const [targetType, setTargetType] = useState<"account" | "card">("account");
   const [targetId, setTargetId] = useState("");
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -68,6 +73,72 @@ export default function ConnectionsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const runSync = useCallback(
+    async (itemId: string, connectionId?: string) => {
+      setSyncingId(connectionId ?? itemId);
+      setOfErr(null);
+      setOfMsg(null);
+      try {
+        const res = await fetch("/api/v1/open-finance/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ itemId }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          setOfErr(json.error?.message ?? "Não foi possível sincronizar este banco.");
+          return;
+        }
+        const d = json.data ?? {};
+        setOfMsg(
+          `Sincronização concluída: ${d.accountsSynced ?? 0} conta(s), ${d.cardsSynced ?? 0} cartão(ões), ${d.transactionsSynced ?? 0} novo(s) lançamento(s) e ${d.investmentsSynced ?? 0} investimento(s).`,
+        );
+        await load();
+      } catch {
+        setOfErr("Erro de conexão ao sincronizar dados bancários.");
+      } finally {
+        setSyncingId(null);
+      }
+    },
+    [load],
+  );
+
+  const handleConnectBank = async () => {
+    setConnectingBank(true);
+    setOfErr(null);
+    setOfMsg(null);
+    try {
+      const res = await fetch("/api/v1/open-finance/connect-token", {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.data?.accessToken) {
+        setOfErr(json.error?.message ?? "Não foi possível iniciar o Open Finance.");
+        return;
+      }
+      const { PluggyConnect } = await import("pluggy-connect-sdk");
+      const widget = new PluggyConnect({
+        connectToken: json.data.accessToken as string,
+        includeSandbox: true,
+        onSuccess: async (payload: { item: { id: string } }) => {
+          setConnectingBank(false);
+          await runSync(payload.item.id);
+        },
+        onError: () => {
+          setConnectingBank(false);
+          setOfErr("Não foi possível concluir a autorização bancária.");
+        },
+        onClose: () => {
+          setConnectingBank(false);
+        },
+      });
+      await widget.init();
+    } catch {
+      setConnectingBank(false);
+      setOfErr("Erro ao abrir o conector Open Finance.");
+    }
+  };
 
   const handleFileSelected = async (file: File | undefined) => {
     if (!file) return;
@@ -145,7 +216,6 @@ export default function ConnectionsPage() {
       onDataChanged={load}
     >
       <div className="space-y-6">
-
         <Card className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -156,34 +226,52 @@ export default function ConnectionsPage() {
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-semibold">Open Finance Brasil (Pluggy)</h2>
                   <Badge tone={pluggyConfigured ? "positive" : "warning"}>
-                    {pluggyConfigured ? "Configurado" : "Aguardando chaves"}
+                    {pluggyConfigured ? "Ativo" : "Aguardando chaves"}
                   </Badge>
                 </div>
                 <p className="mt-1 text-xs text-text-secondary max-w-2xl">
-                  Arquitetura pronta para sincronizar contas, cartões e investimentos via fluxo oficial
-                  regulado pelo Banco Central (sem senhas bancárias).
+                  Sincroniza automaticamente saldos, contas correntes, cartões de crédito,
+                  lançamentos e investimentos sem pedir senha bancária.
                 </p>
               </div>
             </div>
             <Button
-              variant="secondary"
-              disabled={!pluggyConfigured}
+              variant={pluggyConfigured ? "primary" : "secondary"}
+              disabled={!pluggyConfigured || connectingBank}
+              onClick={handleConnectBank}
               title={
                 pluggyConfigured
-                  ? "Conectar banco via Open Finance"
-                  : "Adicione PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET no .env.local"
+                  ? "Abrir conector oficial Open Finance"
+                  : "Configure PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET nas variáveis de ambiente"
               }
             >
-              Conectar banco
+              {connectingBank ? "Abrindo..." : "Conectar banco"}
             </Button>
           </div>
+
+          {ofErr && (
+            <p className="rounded-lg border border-danger/30 bg-[var(--status-danger-soft)] px-3 py-2 text-xs text-danger">
+              {ofErr}
+            </p>
+          )}
+          {ofMsg && (
+            <p className="rounded-lg border border-accent/30 bg-[var(--accent-primary-soft)] px-3 py-2 text-xs text-accent flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {ofMsg}
+            </p>
+          )}
+
           {!pluggyConfigured && (
-            <div className="rounded-lg border border-border-subtle bg-elevated px-3.5 py-2.5 text-xs text-text-secondary flex items-start gap-2">
-              <ShieldCheck className="h-4 w-4 text-accent shrink-0 mt-0.5" />
-              <span>
-                Enquanto não configurar as credenciais Pluggy no <code>.env.local</code>, use o{" "}
-                <strong>importador OFX/CSV abaixo (100% gratuito e sem API externa)</strong>.
-              </span>
+            <div className="rounded-lg border border-border-subtle bg-elevated px-3.5 py-3 text-xs text-text-secondary space-y-1.5">
+              <div className="flex items-center gap-2 font-medium text-text-primary">
+                <ShieldCheck className="h-4 w-4 text-accent shrink-0" />
+                Como ativar a sincronização automática em 3 passos:
+              </div>
+              <ol className="list-decimal pl-5 space-y-1">
+                <li>Crie uma conta gratuita em <strong>dashboard.pluggy.ai</strong> e crie uma aplicação.</li>
+                <li>Copie <code>Client ID</code> e <code>Client Secret</code> para <code>PLUGGY_CLIENT_ID</code> e <code>PLUGGY_CLIENT_SECRET</code> no <code>.env.local</code> e na Vercel.</li>
+                <li>Recarregue esta página e clique em <strong>Conectar banco</strong> para vincular Nubank, Inter, Itaú, Bradesco, BTG e outros.</li>
+              </ol>
             </div>
           )}
         </Card>
@@ -233,7 +321,7 @@ export default function ConnectionsPage() {
             <Upload className="h-6 w-6 text-text-secondary mb-2" />
             <span className="text-sm font-medium">Clique para selecionar um arquivo .OFX ou .CSV</span>
             <span className="mt-1 text-xs text-text-secondary">
-              Os dados são processados localmente com pré-visualização antes de salvar.
+              Os dados são processados com pré-visualização antes de salvar.
             </span>
             <input
               type="file"
@@ -309,11 +397,24 @@ export default function ConnectionsPage() {
               <div className="divide-y divide-border-subtle">
                 {connections.map((c) => (
                   <div key={c.id} className="flex items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="text-sm font-medium">{c.institutionName}</p>
-                      <p className="text-xs text-text-secondary">Origem: {c.provider}</p>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{c.institutionName}</p>
+                      <p className="text-xs text-text-secondary">
+                        Origem: {c.provider === "pluggy" ? "Open Finance" : c.provider}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
+                      {c.provider === "pluggy" && c.externalItemId && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={syncingId === c.id}
+                          onClick={() => runSync(c.externalItemId!, c.id)}
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${syncingId === c.id ? "animate-spin" : ""}`} />
+                          {syncingId === c.id ? "Sincronizando" : "Sincronizar"}
+                        </Button>
+                      )}
                       <Badge tone="positive">Ativa</Badge>
                       <button
                         type="button"
