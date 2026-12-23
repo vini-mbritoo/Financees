@@ -602,41 +602,46 @@ export class PostgresDrizzleRepository implements FinanceRepository {
     userId: string,
     txs: TransactionRecord[],
   ): Promise<{ inserted: number; skipped: number }> {
-    let inserted = 0;
-    let skipped = 0;
+    if (txs.length === 0) return { inserted: 0, skipped: 0 };
     for (const tx of txs) {
       if (tx.userId !== userId) throw new Error("FORBIDDEN");
+    }
+
+    let inserted = 0;
+    const chunkSize = 100;
+    for (let i = 0; i < txs.length; i += chunkSize) {
+      const chunk = txs.slice(i, i + chunkSize).map((tx) => ({
+        id: tx.id,
+        userId,
+        accountId: tx.accountId,
+        creditCardId: tx.creditCardId,
+        invoiceId: tx.invoiceId,
+        categoryId: tx.categoryId,
+        type: tx.type,
+        amountCents: tx.amountCents,
+        description: tx.description,
+        merchantNormalized: tx.merchantNormalized,
+        occurredAt: tx.occurredAt,
+        competenceDate: tx.competenceDate,
+        installmentGroupId: tx.installmentGroupId,
+        installmentNumber: tx.installmentNumber,
+        installmentTotal: tx.installmentTotal,
+        transferGroupId: tx.transferGroupId,
+        status: tx.status,
+        source: tx.source,
+        externalId: tx.externalId,
+        importBatchId: tx.importBatchId,
+        notes: tx.notes,
+      }));
       const res = await this.db
         .insert(schema.transactions)
-        .values({
-          id: tx.id,
-          userId,
-          accountId: tx.accountId,
-          creditCardId: tx.creditCardId,
-          invoiceId: tx.invoiceId,
-          categoryId: tx.categoryId,
-          type: tx.type,
-          amountCents: tx.amountCents,
-          description: tx.description,
-          merchantNormalized: tx.merchantNormalized,
-          occurredAt: tx.occurredAt,
-          competenceDate: tx.competenceDate,
-          installmentGroupId: tx.installmentGroupId,
-          installmentNumber: tx.installmentNumber,
-          installmentTotal: tx.installmentTotal,
-          transferGroupId: tx.transferGroupId,
-          status: tx.status,
-          source: tx.source,
-          externalId: tx.externalId,
-          importBatchId: tx.importBatchId,
-          notes: tx.notes,
-        })
+        .values(chunk)
         .onConflictDoNothing()
         .returning({ id: schema.transactions.id });
-      if (res.length > 0) inserted += 1;
-      else skipped += 1;
+      inserted += res.length;
     }
-    return { inserted, skipped };
+
+    return { inserted, skipped: txs.length - inserted };
   }
 
   async deleteTransaction(userId: string, txId: string): Promise<boolean> {

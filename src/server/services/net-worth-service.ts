@@ -1,7 +1,32 @@
+import { detectBankBrand } from "@/lib/bank-brands";
 import { addMonthsToKey, currentMonthKey } from "@/lib/dates";
 import { percentOf } from "@/lib/money";
 import type { UserFinancialSnapshot } from "@/server/storage/types";
 import { buildCardSummary } from "./credit-card-engine";
+
+export interface BankWalletDTO {
+  id: string;
+  title: string;
+  connectionId: string | null;
+  externalItemId: string | null;
+  provider: string | null;
+  lastSyncedAt: string | null;
+  brandKey: string;
+  totalAccountBalanceCents: number;
+  investmentsCount: number;
+  investmentsTotalCents: number;
+  accounts: Array<{ id: string; name: string; type: string; balanceCents: number }>;
+  cards: Array<{
+    id: string;
+    name: string;
+    last4: string;
+    limitCents: number;
+    usedCents: number;
+    availableCents: number;
+    currentInvoiceCents: number;
+    usagePct: number;
+  }>;
+}
 
 export interface CategoryBreakdownItem {
   categoryId: string;
@@ -37,6 +62,7 @@ export interface NetWorthDashboardDTO {
     expenseCents: number;
   }>;
   cardsSummary: ReturnType<typeof buildCardSummary>[];
+  bankWallets: BankWalletDTO[];
   recentTransactions: UserFinancialSnapshot["transactions"];
   unreadInsights: UserFinancialSnapshot["insights"];
   upcomingRecurringCents: number;
@@ -76,9 +102,7 @@ export function computeNetWorthDashboard(
   const totalCardLimitCents = snapshot.creditCards.reduce((sum, c) => sum + c.limitCents, 0);
   const totalCardUsedCents = cardsSummary.reduce((sum, s) => sum + s.usedCents, 0);
 
-  const openInvoicesCents = snapshot.invoices
-    .filter((inv) => inv.status !== "paid" && inv.referenceMonth <= refMonth)
-    .reduce((sum, inv) => sum + Math.max(0, inv.totalCents - inv.paidCents), 0);
+  const openInvoicesCents = totalCardUsedCents;
 
   const netWorthCents = liquidAccountsCents + investmentsCurrentCents - openInvoicesCents;
 
@@ -159,6 +183,120 @@ export function computeNetWorthDashboard(
     snapshot.investments.length > 0 ||
     snapshot.transactions.length > 0;
 
+  const isGenericName = (name: string | null | undefined) => {
+    if (!name) return true;
+    const t = name.trim();
+    return t.length === 0 || t === "MeuPluggy" || t === "Instituição Open Finance";
+  };
+
+  const connMap = new Map(snapshot.connections.map((c) => [c.id, c]));
+  const walletBuckets = new Map<
+    string,
+    {
+      id: string;
+      connectionId: string | null;
+      accounts: UserFinancialSnapshot["accounts"];
+      cards: ReturnType<typeof buildCardSummary>[];
+      investments: UserFinancialSnapshot["investments"];
+    }
+  >();
+
+  const getBucket = (connectionId: string | null, fallbackInstitution: string) => {
+    const key = connectionId
+      ? `conn:${connectionId}`
+      : `inst:${fallbackInstitution.trim().toLowerCase() || "manual"}`;
+    let bucket = walletBuckets.get(key);
+    if (!bucket) {
+      bucket = {
+        id: key,
+        connectionId,
+        accounts: [],
+        cards: [],
+        investments: [],
+      };
+      walletBuckets.set(key, bucket);
+    }
+    return bucket;
+  };
+
+  for (const acc of snapshot.accounts) {
+    getBucket(acc.connectionId, acc.institution).accounts.push(acc);
+  }
+  for (const cs of cardsSummary) {
+    getBucket(cs.card.connectionId, cs.card.institution).cards.push(cs);
+  }
+  for (const inv of snapshot.investments) {
+    getBucket(inv.connectionId, inv.institution).investments.push(inv);
+  }
+
+  const bankWallets: BankWalletDTO[] = Array.from(walletBuckets.values())
+    .map((bucket) => {
+      const conn = bucket.connectionId ? connMap.get(bucket.connectionId) ?? null : null;
+      const hints = [
+        conn && !isGenericName(conn.institutionName) ? conn.institutionName : null,
+        ...bucket.accounts.map((a) => a.institution),
+        ...bucket.accounts.map((a) => a.name),
+        ...bucket.cards.map((c) => c.card.institution),
+        ...bucket.cards.map((c) => c.card.name),
+        ...bucket.investments.map((i) => i.institution),
+      ];
+      const brand = detectBankBrand(...hints);
+      const rawTitle =
+        conn && !isGenericName(conn.institutionName)
+          ? conn.institutionName
+          : brand.isKnown
+            ? brand.label
+            : bucket.accounts.find((a) => !isGenericName(a.institution))?.institution ??
+              bucket.cards.find((c) => !isGenericName(c.card.institution))?.card.institution ??
+              bucket.accounts[0]?.name ??
+              bucket.cards[0]?.card.name ??
+              conn?.institutionName ??
+              "Carteira";
+
+      return {
+        id: bucket.id,
+        title: rawTitle,
+        connectionId: conn?.id ?? null,
+        externalItemId: conn?.externalItemId ?? null,
+        provider: conn?.provider ?? null,
+        lastSyncedAt: conn?.lastSyncedAt ?? null,
+        brandKey: brand.key,
+        totalAccountBalanceCents: bucket.accounts.reduce((s, a) => s + a.balanceCents, 0),
+        investmentsCount: bucket.investments.length,
+        investmentsTotalCents: bucket.investments.reduce((s, i) => s + i.currentValueCents, 0),
+        accounts: bucket.accounts.map((a) => ({
+          id: a.id,
+          name: a.name,
+          type: a.type,
+          balanceCents: a.balanceCents,
+        })),
+        cards: bucket.cards.map((cs) => ({
+          id: cs.card.id,
+          name: cs.card.name,
+          last4: cs.card.last4,
+          limitCents: cs.card.limitCents,
+          usedCents: cs.usedCents,
+          availableCents: cs.availableCents,
+          currentInvoiceCents: cs.currentInvoice?.remainingCents ?? 0,
+          usagePct: cs.usagePct,
+        })),
+      };
+    })
+    .sort((a, b) => {
+      const aConn = a.connectionId ? 0 : 1;
+      const bConn = b.connectionId ? 0 : 1;
+      if (aConn !== bConn) return aConn - bConn;
+      const aWeight =
+        Math.abs(a.totalAccountBalanceCents) +
+        a.investmentsTotalCents +
+        a.cards.reduce((s, c) => s + c.usedCents, 0);
+      const bWeight =
+        Math.abs(b.totalAccountBalanceCents) +
+        b.investmentsTotalCents +
+        b.cards.reduce((s, c) => s + c.usedCents, 0);
+      return bWeight - aWeight;
+    });
+
   return {
     referenceMonth: refMonth,
     liquidAccountsCents,
@@ -180,6 +318,7 @@ export function computeNetWorthDashboard(
     topCategories,
     monthlySeries,
     cardsSummary,
+    bankWallets,
     recentTransactions: postedTxs.slice(0, 8),
     unreadInsights: unreadInsights.slice(0, 6),
     upcomingRecurringCents,

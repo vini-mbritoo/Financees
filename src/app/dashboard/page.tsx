@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Building2,
+  CheckCircle2,
   CreditCard,
   Info,
+  Landmark,
+  RefreshCw,
   Sparkles,
   TrendingDown,
   TrendingUp,
@@ -18,8 +22,10 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { usePrivacy } from "@/components/providers";
 import { Badge, Button, Card, EmptyState, MoneyValue, Skeleton } from "@/components/ui/primitives";
+import { detectBankBrand, formatRelativeTimePT } from "@/lib/bank-brands";
 import { formatDateBR, formatMonthLong } from "@/lib/dates";
-import { formatPercent } from "@/lib/money";
+import { formatBRL, formatPercent } from "@/lib/money";
+import type { BankWalletDTO } from "@/server/services/net-worth-service";
 
 interface InsightItem {
   id: string;
@@ -61,11 +67,27 @@ interface DashboardData {
   expenseDeltaPct: number;
   topCategories: Array<{ categoryId: string; categoryName: string; color: string; totalCents: number; sharePct: number }>;
   cardsSummary: CardSummaryItem[];
+  bankWallets: BankWalletDTO[];
   recentTransactions: TxItem[];
   unreadInsights: InsightItem[];
   categories: Array<{ id: string; name: string }>;
   hasAnyData: boolean;
+  hasPluggyConnections: boolean;
+  lastSyncedAt: string | null;
   user: { fullName: string; email: string; authMode: string };
+}
+
+function formatSyncDateTime(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return null;
+  return d.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export default function DashboardPage() {
@@ -76,6 +98,9 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [seeding, setSeeding] = useState(false);
+  const [autoSyncing, setAutoSyncing] = useState(false);
+  const syncingRef = useRef(false);
+  const initialAutoSyncDoneRef = useRef(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -98,6 +123,57 @@ export default function DashboardPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const triggerAutoSync = useCallback(
+    async (force = false) => {
+      if (syncingRef.current) return;
+      syncingRef.current = true;
+      setAutoSyncing(true);
+      try {
+        const res = await fetch("/api/v1/open-finance/sync-all", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            force,
+            minAgeMinutes: force ? 0 : 5,
+          }),
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if ((json.data?.syncedCount ?? 0) > 0 || force) {
+          await load();
+        }
+      } catch {
+      } finally {
+        syncingRef.current = false;
+        setAutoSyncing(false);
+      }
+    },
+    [load],
+  );
+
+  const hasPluggy = Boolean(data?.hasPluggyConnections);
+
+  useEffect(() => {
+    if (!hasPluggy) return;
+    if (!initialAutoSyncDoneRef.current) {
+      initialAutoSyncDoneRef.current = true;
+      triggerAutoSync(false);
+    }
+    const intervalId = window.setInterval(() => {
+      triggerAutoSync(false);
+    }, 5 * 60 * 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        triggerAutoSync(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [hasPluggy, triggerAutoSync]);
 
   const handleAskCopilot = (e: FormEvent) => {
     e.preventDefault();
@@ -130,6 +206,8 @@ export default function DashboardPage() {
 
   const firstName = data?.user?.fullName?.split(" ")[0] ?? "por aqui";
   const catNameMap = new Map(data?.categories?.map((c) => [c.id, c.name]) ?? []);
+  const wallets = data?.bankWallets ?? [];
+  const singleWallet = wallets.length === 1;
 
   return (
     <AppShell
@@ -141,7 +219,7 @@ export default function DashboardPage() {
       {loading ? (
         <div className="space-y-5">
           <Skeleton className="h-36" />
-          <Skeleton className="h-20" />
+          <Skeleton className="h-52" />
           <div className="grid gap-4 md:grid-cols-2">
             <Skeleton className="h-56" />
             <Skeleton className="h-56" />
@@ -199,14 +277,45 @@ export default function DashboardPage() {
           />
         </div>
       ) : (
-        <div className="space-y-6">
-
+        <div className="space-y-6 min-w-0">
           <Card className="p-6">
             <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
               <div className="space-y-2">
-                <p className="text-xs font-medium uppercase tracking-wider text-text-secondary">
-                  Patrimônio líquido consolidado
-                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <p className="text-xs font-medium uppercase tracking-wider text-text-secondary">
+                    Patrimônio líquido consolidado
+                  </p>
+                  {data.hasPluggyConnections && (
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-elevated px-2.5 py-1 text-[11px] text-text-secondary">
+                      {autoSyncing ? (
+                        <>
+                          <RefreshCw className="h-3 w-3 animate-spin text-accent" />
+                          <span>Sincronizando...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="relative flex h-2 w-2">
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
+                            <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
+                          </span>
+                          <span>
+                            Tempo real ativo · atualizado {formatRelativeTimePT(data.lastSyncedAt)}
+                          </span>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => triggerAutoSync(true)}
+                        disabled={autoSyncing}
+                        aria-label="Atualizar conexões agora"
+                        title="Atualizar agora"
+                        className="ml-0.5 rounded-full p-0.5 text-text-secondary hover:text-text-primary disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${autoSyncing ? "animate-spin" : ""}`} />
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <div className="text-3xl sm:text-4xl font-semibold tracking-tight text-text-primary">
                   <MoneyValue cents={data.netWorthCents} />
                 </div>
@@ -240,6 +349,248 @@ export default function DashboardPage() {
               </div>
             </div>
           </Card>
+
+          {wallets.length > 0 && (
+            <section aria-labelledby="wallet-heading" className="space-y-3">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 id="wallet-heading" className="text-base font-semibold text-text-primary">
+                    Minha Carteira
+                  </h2>
+                  <p className="text-xs text-text-secondary">
+                    Cada banco conectado com sua identidade, saldo, cartões e investimentos
+                  </p>
+                </div>
+                <Link href="/connections" className="text-xs text-accent hover:underline">
+                  Gerenciar conexões
+                </Link>
+              </div>
+
+              <div className={singleWallet ? "space-y-4" : "grid gap-5 md:grid-cols-2"}>
+                {wallets.map((wallet) => {
+                  const brand = detectBankBrand(
+                    wallet.title,
+                    ...wallet.accounts.map((a) => a.name),
+                    ...wallet.cards.map((c) => c.name),
+                    wallet.brandKey === "default" ? null : wallet.brandKey,
+                  );
+                  const syncFormatted = formatSyncDateTime(wallet.lastSyncedAt);
+                  const detailsHref = wallet.accounts.length > 0 ? "/accounts" : "/cards";
+
+                  return (
+                    <div
+                      key={wallet.id}
+                      className={
+                        singleWallet
+                          ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
+                          : "flex flex-col gap-3"
+                      }
+                    >
+                      <div
+                        className={`relative overflow-hidden rounded-2xl p-6 flex flex-col justify-between shadow-lg ${
+                          singleWallet ? "lg:col-span-5 min-h-[240px]" : "min-h-[215px]"
+                        }`}
+                        style={{ background: brand.gradient, color: brand.textColor }}
+                      >
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full opacity-25 blur-2xl"
+                          style={{ background: "radial-gradient(circle, #FFFFFF 0%, transparent 70%)" }}
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -bottom-16 -left-12 h-44 w-44 rounded-full opacity-15 blur-2xl"
+                          style={{ background: "radial-gradient(circle, #FFFFFF 0%, transparent 70%)" }}
+                        />
+
+                        <div className="relative flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold tracking-tight shadow-sm"
+                              style={{ backgroundColor: brand.badgeBg, color: brand.badgeText }}
+                            >
+                              {brand.monogram}
+                            </div>
+                            <span className="truncate text-lg font-bold tracking-tight">
+                              {wallet.title}
+                            </span>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-neutral-900 shadow-sm">
+                            {autoSyncing && wallet.externalItemId ? (
+                              <>
+                                <RefreshCw className="h-3 w-3 animate-spin" />
+                                Sincronizando
+                              </>
+                            ) : wallet.externalItemId ? (
+                              <>
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                                Atualizado
+                              </>
+                            ) : (
+                              "Manual"
+                            )}
+                          </span>
+                        </div>
+
+                        <div className="relative my-6 space-y-1">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/75">
+                            Saldo em conta
+                          </p>
+                          <div className="text-3xl sm:text-4xl font-bold tracking-tight text-white tabular-nums">
+                            <MoneyValue cents={wallet.totalAccountBalanceCents} />
+                          </div>
+                        </div>
+
+                        <div className="relative flex items-center justify-between gap-3 text-xs text-white/85">
+                          <div className="flex items-center gap-3.5">
+                            <span className="inline-flex items-center gap-1.5" title="Contas">
+                              <Landmark className="h-3.5 w-3.5" />
+                              <span className="font-medium tabular-nums">{wallet.accounts.length}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5" title="Cartões">
+                              <CreditCard className="h-3.5 w-3.5" />
+                              <span className="font-medium tabular-nums">{wallet.cards.length}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5" title="Investimentos">
+                              <TrendingUp className="h-3.5 w-3.5" />
+                              <span className="font-medium tabular-nums">{wallet.investmentsCount}</span>
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-medium text-white/80">
+                            {formatRelativeTimePT(wallet.lastSyncedAt)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <Card
+                        className={`flex flex-col justify-between gap-4 p-5 rounded-2xl ${
+                          singleWallet ? "lg:col-span-7" : ""
+                        }`}
+                      >
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border-subtle">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                              Contas e cartões
+                            </p>
+                            {syncFormatted && (
+                              <p className="text-[11px] text-text-secondary tabular-nums">
+                                Última sincronização: {syncFormatted}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="divide-y divide-border-subtle">
+                            {wallet.accounts.map((acc) => (
+                              <div
+                                key={acc.id}
+                                className="flex items-center justify-between gap-3 py-2.5 first:pt-0"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-elevated border border-border-subtle text-text-secondary">
+                                    <Building2 className="h-4 w-4" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium text-text-primary">
+                                      {acc.name}
+                                    </p>
+                                    <p className="text-xs text-text-secondary">Conta</p>
+                                  </div>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <p className="text-sm font-semibold text-text-primary">
+                                    <MoneyValue cents={acc.balanceCents} />
+                                  </p>
+                                </div>
+                              </div>
+                            ))}
+
+                            {wallet.cards.map((card) => (
+                              <div
+                                key={card.id}
+                                className="flex items-center justify-between gap-3 py-2.5"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-elevated border border-border-subtle text-text-secondary">
+                                    <CreditCard className="h-4 w-4" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium text-text-primary">
+                                      {card.name}
+                                    </p>
+                                    <p className="text-xs text-text-secondary">
+                                      Cartão •••• {card.last4} · Limite{" "}
+                                      {hidden ? "R$ •••••" : formatBRL(card.limitCents)}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <p className="text-sm font-semibold text-text-primary">
+                                    <MoneyValue cents={card.usedCents} />
+                                  </p>
+                                  <p className="text-[11px] text-text-secondary">Em uso / Fatura</p>
+                                </div>
+                              </div>
+                            ))}
+
+                            {wallet.investmentsCount > 0 && (
+                              <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-elevated border border-border-subtle text-text-secondary">
+                                    <TrendingUp className="h-4 w-4" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium text-text-primary">
+                                      {wallet.investmentsCount}{" "}
+                                      {wallet.investmentsCount === 1
+                                        ? "investimento"
+                                        : "investimentos"}
+                                    </p>
+                                    <p className="text-xs text-text-secondary">Posição consolidada</p>
+                                  </div>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <p className="text-sm font-semibold text-accent">
+                                    <MoneyValue cents={wallet.investmentsTotalCents} />
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-border-subtle">
+                          {wallet.externalItemId && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={autoSyncing}
+                              onClick={() => triggerAutoSync(true)}
+                              className="flex-1 rounded-full min-h-[38px]"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${autoSyncing ? "animate-spin" : ""}`}
+                              />
+                              Atualizar
+                            </Button>
+                          )}
+                          <Link href={detailsHref} className="flex-1">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="w-full rounded-full min-h-[38px]"
+                            >
+                              Ver detalhes
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Button>
+                          </Link>
+                        </div>
+                      </Card>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           <Card className="p-4 border-accent-ai/30">
             <form onSubmit={handleAskCopilot} className="flex flex-col sm:flex-row gap-3">
@@ -409,53 +760,68 @@ export default function DashboardPage() {
                 </p>
               ) : (
                 <div className="space-y-4">
-                  {data.cardsSummary.map((cs) => (
-                    <div key={cs.card.id} className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <CreditCard className="h-4 w-4 text-text-secondary shrink-0" />
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {cs.card.name}{" "}
-                              <span className="text-xs text-text-secondary">•••• {cs.card.last4}</span>
-                            </p>
-                            <p className="text-[11px] text-text-secondary">
-                              Fatura atual:{" "}
-                              <MoneyValue cents={cs.currentInvoice?.remainingCents ?? 0} />
-                              {cs.currentInvoice?.dueDate
-                                ? ` · vence ${formatDateBR(cs.currentInvoice.dueDate)}`
-                                : ""}
-                            </p>
+                  {data.cardsSummary.map((cs) => {
+                    const brand = detectBankBrand(cs.card.institution, cs.card.name);
+                    const barColor =
+                      cs.usagePct >= 90
+                        ? "var(--status-danger)"
+                        : cs.usagePct >= 75
+                          ? "var(--status-warning)"
+                          : brand.isKnown
+                            ? brand.accentColor
+                            : cs.card.color;
+                    return (
+                      <div key={cs.card.id} className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold shadow-sm"
+                              style={
+                                brand.isKnown
+                                  ? { background: brand.gradient, color: brand.textColor }
+                                  : { backgroundColor: "var(--bg-elevated)", color: "var(--text-secondary)" }
+                              }
+                            >
+                              {brand.isKnown ? brand.monogram : <CreditCard className="h-3.5 w-3.5" />}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">
+                                {cs.card.name}{" "}
+                                <span className="text-xs text-text-secondary">•••• {cs.card.last4}</span>
+                              </p>
+                              <p className="text-[11px] text-text-secondary">
+                                Fatura atual:{" "}
+                                <MoneyValue cents={cs.currentInvoice?.remainingCents ?? 0} />
+                                {cs.currentInvoice?.dueDate
+                                  ? ` · vence ${formatDateBR(cs.currentInvoice.dueDate)}`
+                                  : ""}
+                              </p>
+                            </div>
                           </div>
+                          <span className="text-xs font-medium tabular-nums text-text-secondary">
+                            {formatPercent(cs.usagePct)}
+                          </span>
                         </div>
-                        <span className="text-xs font-medium tabular-nums text-text-secondary">
-                          {formatPercent(cs.usagePct)}
-                        </span>
+                        <div className="h-2 w-full rounded-full bg-elevated overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${Math.min(100, cs.usagePct)}%`,
+                              backgroundColor: barColor,
+                            }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[11px] text-text-secondary">
+                          <span>
+                            Usado: <MoneyValue cents={cs.usedCents} />
+                          </span>
+                          <span>
+                            Disponível: <MoneyValue cents={cs.availableCents} />
+                          </span>
+                        </div>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-elevated overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{
-                            width: `${Math.min(100, cs.usagePct)}%`,
-                            backgroundColor:
-                              cs.usagePct >= 90
-                                ? "var(--status-danger)"
-                                : cs.usagePct >= 75
-                                  ? "var(--status-warning)"
-                                  : cs.card.color,
-                          }}
-                        />
-                      </div>
-                      <div className="flex justify-between text-[11px] text-text-secondary">
-                        <span>
-                          Usado: <MoneyValue cents={cs.usedCents} />
-                        </span>
-                        <span>
-                          Disponível: <MoneyValue cents={cs.availableCents} />
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </Card>

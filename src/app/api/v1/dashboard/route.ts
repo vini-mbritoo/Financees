@@ -16,8 +16,19 @@ export async function GET(request: Request) {
     const snapshot = await repo.getUserSnapshot(user.id);
     const dashboard = computeNetWorthDashboard(snapshot, month);
 
+    const activePluggy = snapshot.connections.filter(
+      (c) => c.provider === "pluggy" && c.status === "active" && Boolean(c.externalItemId),
+    );
+    const lastSyncedAt = activePluggy
+      .map((c) => c.lastSyncedAt)
+      .filter((ts): ts is string => Boolean(ts))
+      .sort()
+      .at(-1) ?? null;
+
     return ok({
       ...dashboard,
+      hasPluggyConnections: activePluggy.length > 0,
+      lastSyncedAt,
       user: { id: user.id, fullName: user.fullName, email: user.email, authMode: user.authMode },
       accounts: snapshot.accounts,
       categories: snapshot.categories,

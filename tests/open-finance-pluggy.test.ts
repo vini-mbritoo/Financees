@@ -1,17 +1,28 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { detectBankBrand } from "@/lib/bank-brands";
 import { resetEnvCache } from "@/lib/env";
 import {
   mapPluggyAssetClass,
   normalizePluggyTransaction,
+  reconcilePluggyCardInvoices,
   verifyPluggyWebhookSignature,
 } from "@/server/services/open-finance-pluggy";
 import { DEFAULT_SYSTEM_CATEGORIES } from "@/server/storage/defaults";
+import { LocalFileRepository } from "@/server/storage/local-repository";
 
 afterEach(() => {
   delete process.env.PLUGGY_WEBHOOK_SECRET;
   resetEnvCache();
 });
+
+function createTempRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "financees-pluggy-test-"));
+  return new LocalFileRepository(path.join(dir, "store.json"));
+}
 
 describe("open-finance-pluggy mapping", () => {
   it("maps Pluggy investment types into Financees asset classes", () => {
@@ -154,5 +165,104 @@ describe("open-finance-pluggy mapping", () => {
     expect(verifyPluggyWebhookSignature(body, `t=${nowTs - 600},v1=${validRawV1}`)).toBe(false);
     expect(verifyPluggyWebhookSignature(body, `t=${nowTs},v1=${"0".repeat(64)}`)).toBe(false);
     expect(verifyPluggyWebhookSignature(body, null, `Bearer ${secret}`)).toBe(true);
+  });
+
+  it("detects Brazilian bank brand themes and fallback accurately", () => {
+    expect(detectBankBrand("Nu Pagamentos S.A.").key).toBe("nubank");
+    expect(detectBankBrand("Nubank").accentColor).toBe("#820AD1");
+    expect(detectBankBrand("Banco Inter").key).toBe("inter");
+    expect(detectBankBrand("Itaú Unibanco").key).toBe("itau");
+    expect(detectBankBrand("Bradesco").key).toBe("bradesco");
+    expect(detectBankBrand("Santander").key).toBe("santander");
+    expect(detectBankBrand("Banco do Brasil").key).toBe("bb");
+    expect(detectBankBrand("C6 Bank").key).toBe("c6");
+    expect(detectBankBrand("XP Investimentos").key).toBe("xp");
+    const fallback = detectBankBrand("Cooperativa Alpha");
+    expect(fallback.isKnown).toBe(false);
+    expect(fallback.monogram).toBe("CO");
+  });
+
+  it("reconciles Pluggy card invoices so past bills are paid and open plus future match reported balance", async () => {
+    const repo = createTempRepo();
+    const userId = "user-recon";
+    const card = await repo.saveCreditCard(userId, {
+      id: "card-nu",
+      userId,
+      connectionId: null,
+      name: "gold",
+      institution: "Nubank",
+      brand: "Mastercard",
+      last4: "2288",
+      limitCents: 145_000,
+      closingDay: 3,
+      dueDay: 10,
+      color: "#820AD1",
+      defaultAccountId: null,
+      externalCardId: "ext-card-nu",
+      archivedAt: null,
+      createdAt: "2026-12-01T00:00:00Z",
+    });
+
+    const txFixtures = [
+      { id: "t-dec", month: "2026-12-01", cents: 66_190 },
+      { id: "t-jan", month: "2027-01-01", cents: 97_198 },
+      { id: "t-feb", month: "2027-02-01", cents: 30_833 },
+      { id: "t-mar", month: "2027-03-01", cents: 12_973 },
+      { id: "t-apr", month: "2027-04-01", cents: 4_383 },
+      { id: "t-may", month: "2027-05-01", cents: 4_383 },
+    ];
+
+    await repo.saveTransactionsBulk(
+      userId,
+      txFixtures.map((f) => ({
+        id: f.id,
+        userId,
+        accountId: null,
+        creditCardId: card.id,
+        invoiceId: null,
+        categoryId: null,
+        type: "expense" as const,
+        amountCents: f.cents,
+        description: `Compra ${f.month}`,
+        merchantNormalized: "compra",
+        occurredAt: f.month,
+        competenceDate: f.month,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        transferGroupId: null,
+        status: "posted" as const,
+        source: "pluggy" as const,
+        externalId: `pluggy:${f.id}`,
+        importBatchId: null,
+        notes: null,
+        createdAt: "2026-12-01T00:00:00Z",
+      })),
+    );
+
+    const invoices = await reconcilePluggyCardInvoices(
+      repo,
+      userId,
+      card.id,
+      {
+        reportedBalanceCents: 144_755,
+        openMonth: "2027-01",
+        closingDay: 3,
+        dueDay: 10,
+      },
+      "2026-12-23",
+    );
+
+    const byMonth = new Map(invoices.map((i) => [i.referenceMonth, i]));
+    expect(byMonth.get("2026-12")?.status).toBe("paid");
+    expect(byMonth.get("2026-12")?.paidCents).toBe(66_190);
+    const jan = byMonth.get("2027-01")!;
+    expect(jan.totalCents - jan.paidCents).toBe(92_183);
+
+    const totalOpen = invoices.reduce(
+      (sum, inv) => sum + Math.max(0, inv.totalCents - inv.paidCents),
+      0,
+    );
+    expect(totalOpen).toBe(144_755);
   });
 });

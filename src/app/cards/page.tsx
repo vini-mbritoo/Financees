@@ -15,6 +15,7 @@ import {
   Select,
   Skeleton,
 } from "@/components/ui/primitives";
+import { detectBankBrand } from "@/lib/bank-brands";
 import { currentMonthKey, formatDateBR, formatMonthShort, todayISO } from "@/lib/dates";
 import { formatPercent, parseBRLToCents } from "@/lib/money";
 import type { CardSummaryDTO } from "@/server/services/credit-card-engine";
@@ -251,24 +252,42 @@ export default function CardsPage() {
             <div className="flex max-w-full min-w-0 gap-3 overflow-x-auto pb-1">
               {cards.map((cs) => {
                 const isSel = cs.card.id === active.card.id;
+                const brand = detectBankBrand(cs.card.institution, cs.card.name);
+                const barColor = cs.overLimit
+                  ? "var(--status-danger)"
+                  : brand.isKnown
+                    ? brand.accentColor
+                    : cs.card.color;
                 return (
                   <button
                     key={cs.card.id}
                     type="button"
                     onClick={() => setSelectedCardId(cs.card.id)}
-                    className={`min-w-[230px] text-left rounded-xl border p-4 transition-colors cursor-pointer ${
+                    className={`min-w-[235px] text-left rounded-xl border p-4 transition-colors cursor-pointer ${
                       isSel
                         ? "border-accent bg-surface"
                         : "border-border-subtle bg-surface/60 hover:bg-surface"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold truncate">{cs.card.name}</span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] font-bold"
+                          style={
+                            brand.isKnown
+                              ? { background: brand.gradient, color: brand.textColor }
+                              : { backgroundColor: "var(--bg-elevated)", color: "var(--text-secondary)" }
+                          }
+                        >
+                          {brand.isKnown ? brand.monogram : <CreditCard className="h-3.5 w-3.5" />}
+                        </span>
+                        <span className="text-sm font-semibold truncate">{cs.card.name}</span>
+                      </div>
                       <span className="text-xs text-text-secondary tabular-nums">
                         {formatPercent(cs.usagePct)}
                       </span>
                     </div>
-                    <p className="text-xs text-text-secondary">
+                    <p className="mt-1 text-xs text-text-secondary">
                       {cs.card.institution} · •••• {cs.card.last4}
                     </p>
                     <div className="mt-3 h-1.5 w-full rounded-full bg-elevated overflow-hidden">
@@ -276,7 +295,7 @@ export default function CardsPage() {
                         className="h-full rounded-full"
                         style={{
                           width: `${Math.min(100, cs.usagePct)}%`,
-                          backgroundColor: cs.overLimit ? "var(--status-danger)" : cs.card.color,
+                          backgroundColor: barColor,
                         }}
                       />
                     </div>

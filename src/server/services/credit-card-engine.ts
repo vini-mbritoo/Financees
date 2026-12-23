@@ -117,27 +117,27 @@ export async function recalculateCardInvoices(
   ]);
 
   const today = todayISO();
-  const updated: CardInvoiceRecord[] = [];
-  for (const month of Array.from(allMonths).sort()) {
-    const current = invoices.find((i) => i.referenceMonth === month);
-    const { closingDate, dueDate } = resolveInvoiceDates(month, card.closingDay, card.dueDay);
-    const totalCents = byMonth.get(month) ?? 0;
-    const paidCents = current?.paidCents ?? 0;
-    const next: CardInvoiceRecord = {
-      id: current?.id ?? crypto.randomUUID(),
-      userId,
-      creditCardId: cardId,
-      referenceMonth: month,
-      closingDate,
-      dueDate,
-      totalCents,
-      paidCents,
-      status: computeInvoiceStatus({ closingDate, dueDate, totalCents, paidCents }, today),
-      createdAt: current?.createdAt ?? new Date().toISOString(),
-    };
-    updated.push(await repo.saveInvoice(userId, next));
-  }
-  return updated;
+  const toSave: CardInvoiceRecord[] = Array.from(allMonths)
+    .sort()
+    .map((month) => {
+      const current = invoices.find((i) => i.referenceMonth === month);
+      const { closingDate, dueDate } = resolveInvoiceDates(month, card.closingDay, card.dueDay);
+      const totalCents = byMonth.get(month) ?? 0;
+      const paidCents = current?.paidCents ?? 0;
+      return {
+        id: current?.id ?? crypto.randomUUID(),
+        userId,
+        creditCardId: cardId,
+        referenceMonth: month,
+        closingDate,
+        dueDate,
+        totalCents,
+        paidCents,
+        status: computeInvoiceStatus({ closingDate, dueDate, totalCents, paidCents }, today),
+        createdAt: current?.createdAt ?? new Date().toISOString(),
+      };
+    });
+  return Promise.all(toSave.map((inv) => repo.saveInvoice(userId, inv)));
 }
 
 export interface CardTimelineItem extends CardInvoiceRecord {
@@ -211,7 +211,10 @@ export function buildCardSummary(
     };
   });
 
-  const currentInvoice = timeline.find((t) => t.isCurrent) ?? null;
+  const currentInvoice =
+    timeline.find((t) => t.referenceMonth >= refMonth && t.remainingCents > 0) ??
+    timeline.find((t) => t.isCurrent) ??
+    null;
 
   const groups = new Map<string, TransactionRecord[]>();
   for (const tx of transactions) {
