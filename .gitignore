@@ -31,3 +31,8 @@ yarn-error.log*
 .vercel
 *.tsbuildinfo
 next-env.d.ts
+android/app/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab

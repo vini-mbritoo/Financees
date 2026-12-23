@@ -18,6 +18,7 @@ const eslintConfig = [
       "coverage/**",
       ".financees-local/**",
       "next-env.d.ts",
+      "android/**",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),

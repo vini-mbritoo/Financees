@@ -38,6 +38,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     }
     const savedPrivacy = window.localStorage.getItem("financees_privacy");
     if (savedPrivacy === "1") setHidden(true);
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
   }, []);
 
   const toggleTheme = () => {
