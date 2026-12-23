@@ -58,7 +58,6 @@ export function buildPlanningSummary(
     })
     .sort((a, b) => b.usedPct - a.usedPct);
 
-  // Média mensal de despesas dos últimos 3 meses (para cálculo da Reserva de Emergência)
   const last3Months = [0, -1, -2].map((o) => addMonthsToKey(refMonth, o));
   const totalsByMonth = last3Months
     .map((m) =>

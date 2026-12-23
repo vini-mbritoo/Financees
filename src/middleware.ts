@@ -16,7 +16,7 @@ const PUBLIC_API_PREFIXES = ["/api/v1/auth/", "/api/v1/webhooks/"];
 
 function hasPossibleSession(req: NextRequest): boolean {
   if (req.cookies.get("financees_session")?.value) return true;
-  // Cookies do Supabase SSR costumam seguir o padrão sb-<project>-auth-token
+
   return req.cookies
     .getAll()
     .some((c) => c.name.startsWith("sb-") && c.name.includes("auth-token") && c.value.length > 0);
@@ -32,7 +32,6 @@ export function middleware(request: NextRequest) {
     pathname.startsWith("/api/v1/") &&
     !PUBLIC_API_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 
-  // Proteção preliminar de borda (verificação criptográfica real ocorre em cada handler/server component)
   if ((isPrivatePage || isProtectedApi) && !hasPossibleSession(request)) {
     if (isProtectedApi) {
       return NextResponse.json(

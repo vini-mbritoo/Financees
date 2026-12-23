@@ -32,7 +32,6 @@ describe("tenant isolation (IDOR prevention)", () => {
       repo.saveAccount("user-B", { ...accA, balanceCents: 0 }),
     ).rejects.toThrow("FORBIDDEN");
 
-    // Confirma que os dados de A permanecem íntegros
     expect((await repo.getAccount("user-A", accA.id))?.balanceCents).toBe(999_900);
   });
 });

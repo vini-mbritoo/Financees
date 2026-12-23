@@ -73,7 +73,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary">
-      {/* Sidebar Desktop */}
+
       <aside
         className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-60 lg:flex-col border-r border-border-subtle bg-surface"
         aria-label="Navegação principal"
@@ -130,7 +130,6 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Main Content */}
       <div className="lg:pl-60 flex min-h-screen min-w-0 flex-col overflow-x-hidden">
         <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-border-subtle bg-canvas/90 backdrop-blur px-4 sm:px-6 lg:px-8">
           <div className="min-w-0">
@@ -182,7 +181,6 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Bottom Navigation Mobile PWA */}
       <nav
         className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border-subtle bg-surface/95 backdrop-blur lg:hidden"
         aria-label="Navegação móvel"
@@ -220,7 +218,6 @@ export function AppShell({
         </button>
       </nav>
 
-      {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/70 lg:hidden flex justify-end"

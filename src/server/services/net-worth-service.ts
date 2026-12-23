@@ -76,14 +76,12 @@ export function computeNetWorthDashboard(
   const totalCardLimitCents = snapshot.creditCards.reduce((sum, c) => sum + c.limitCents, 0);
   const totalCardUsedCents = cardsSummary.reduce((sum, s) => sum + s.usedCents, 0);
 
-  // Fatura em aberto (mês corrente + vencidas não pagas)
   const openInvoicesCents = snapshot.invoices
     .filter((inv) => inv.status !== "paid" && inv.referenceMonth <= refMonth)
     .reduce((sum, inv) => sum + Math.max(0, inv.totalCents - inv.paidCents), 0);
 
   const netWorthCents = liquidAccountsCents + investmentsCurrentCents - openInvoicesCents;
 
-  // Fluxo mensal (por data de competência, excluindo transferências e pagamento de fatura)
   const postedTxs = snapshot.transactions.filter((t) => t.status !== "canceled");
   const monthTxs = postedTxs.filter((t) => t.competenceDate.slice(0, 7) === refMonth);
   const prevMonth = addMonthsToKey(refMonth, -1);
@@ -107,7 +105,6 @@ export function computeNetWorthDashboard(
       ? Math.round(((monthlyExpenseCents - prevMonthExpenseCents) / prevMonthExpenseCents) * 1000) / 10
       : 0;
 
-  // Breakdown por categoria
   const catMap = new Map(snapshot.categories.map((c) => [c.id, c]));
   const catTotals = new Map<string, { totalCents: number; count: number }>();
   for (const tx of monthTxs) {
@@ -134,7 +131,6 @@ export function computeNetWorthDashboard(
     })
     .sort((a, b) => b.totalCents - a.totalCents);
 
-  // Série dos últimos 6 meses
   const monthlySeries = [-5, -4, -3, -2, -1, 0].map((offset) => {
     const m = addMonthsToKey(refMonth, offset);
     const items = postedTxs.filter((t) => t.competenceDate.slice(0, 7) === m);

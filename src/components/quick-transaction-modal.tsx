@@ -68,12 +68,11 @@ export function QuickTransactionModal({
         setAccounts(accs);
         setCards(cs);
         setCategories(cats);
-        if (!accountId && accs[0]) setAccountId(accs[0].id);
-        if (!toAccountId && accs[1]) setToAccountId(accs[1].id);
-        if (!creditCardId && cs[0]) setCreditCardId(cs[0].id);
+        if (accs[0]) setAccountId((prev) => prev || accs[0].id);
+        if (accs[1]) setToAccountId((prev) => prev || accs[1].id);
+        if (cs[0]) setCreditCardId((prev) => prev || cs[0].id);
       })
       .catch(() => setError("Não foi possível carregar suas contas e categorias."));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const filteredCategories = categories.filter((c) =>

@@ -32,10 +32,10 @@ export const bankConnections = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
-    provider: text("provider").notNull(), // manual | ofx_csv | pluggy
+    provider: text("provider").notNull(),
     institutionName: text("institution_name").notNull(),
     externalItemId: text("external_item_id"),
-    status: text("status").notNull().default("active"), // active | updating | login_error | revoked
+    status: text("status").notNull().default("active"),
     consentExpiresAt: timestamp("consent_expires_at", { withTimezone: true }),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -60,7 +60,7 @@ export const accounts = pgTable(
     }),
     name: text("name").notNull(),
     institution: text("institution").notNull(),
-    type: text("type").notNull(), // checking | savings | wallet | brokerage
+    type: text("type").notNull(),
     balanceCents: bigint("balance_cents", { mode: "number" }).notNull().default(0),
     currency: text("currency").notNull().default("BRL"),
     includeInNetWorth: boolean("include_in_net_worth").notNull().default(true),
@@ -120,12 +120,12 @@ export const cardInvoices = pgTable(
     creditCardId: uuid("credit_card_id")
       .notNull()
       .references(() => creditCards.id, { onDelete: "cascade" }),
-    referenceMonth: text("reference_month").notNull(), // YYYY-MM
+    referenceMonth: text("reference_month").notNull(),
     closingDate: date("closing_date").notNull(),
     dueDate: date("due_date").notNull(),
     totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
     paidCents: bigint("paid_cents", { mode: "number" }).notNull().default(0),
-    status: text("status").notNull().default("open"), // open | closed | paid | partial | overdue
+    status: text("status").notNull().default("open"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -140,7 +140,7 @@ export const categories = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").references(() => profiles.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    kind: text("kind").notNull(), // income | expense | transfer | investment
+    kind: text("kind").notNull(),
     icon: text("icon").notNull().default("tag"),
     color: text("color").notNull().default("#9BA3B4"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -155,7 +155,7 @@ export const importBatches = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
-    source: text("source").notNull(), // ofx_csv | pluggy
+    source: text("source").notNull(),
     fileName: text("file_name").notNull(),
     fileHashSha256: text("file_hash_sha256").notNull(),
     importedCount: integer("imported_count").notNull().default(0),
@@ -182,7 +182,7 @@ export const transactions = pgTable(
     categoryId: uuid("category_id").references(() => categories.id, {
       onDelete: "set null",
     }),
-    type: text("type").notNull(), // income | expense | transfer | invoice_payment
+    type: text("type").notNull(),
     amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
     description: text("description").notNull(),
     merchantNormalized: text("merchant_normalized").notNull(),
@@ -192,8 +192,8 @@ export const transactions = pgTable(
     installmentNumber: integer("installment_number"),
     installmentTotal: integer("installment_total"),
     transferGroupId: uuid("transfer_group_id"),
-    status: text("status").notNull().default("posted"), // pending | posted | canceled
-    source: text("source").notNull().default("manual"), // manual | ofx_csv | pluggy
+    status: text("status").notNull().default("posted"),
+    source: text("source").notNull().default("manual"),
     externalId: text("external_id"),
     importBatchId: uuid("import_batch_id").references(() => importBatches.id, {
       onDelete: "set null",
@@ -227,7 +227,7 @@ export const recurringItems = pgTable(
       onDelete: "set null",
     }),
     expectedAmountCents: bigint("expected_amount_cents", { mode: "number" }).notNull(),
-    frequency: text("frequency").notNull().default("monthly"), // weekly | monthly | yearly
+    frequency: text("frequency").notNull().default("monthly"),
     dueDay: integer("due_day").notNull(),
     detectedAutomatically: boolean("detected_automatically").notNull().default(false),
     isSubscription: boolean("is_subscription").notNull().default(true),
@@ -248,7 +248,7 @@ export const investments = pgTable(
     connectionId: uuid("connection_id").references(() => bankConnections.id, {
       onDelete: "set null",
     }),
-    assetClass: text("asset_class").notNull(), // fixed_income | fund | stock | fii | etf | crypto | pension | other
+    assetClass: text("asset_class").notNull(),
     name: text("name").notNull(),
     ticker: text("ticker"),
     institution: text("institution").notNull(),
@@ -257,7 +257,7 @@ export const investments = pgTable(
     currentValueCents: bigint("current_value_cents", { mode: "number" }).notNull(),
     liquidityDays: integer("liquidity_days").notNull().default(0),
     maturityDate: date("maturity_date"),
-    indexer: text("indexer"), // CDI | IPCA | PRE | VAR
+    indexer: text("indexer"),
     externalInvestmentId: text("external_investment_id"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -315,7 +315,7 @@ export const goals = pgTable(
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    kind: text("kind").notNull(), // emergency_fund | purchase | retirement | debt_payoff | custom
+    kind: text("kind").notNull(),
     targetCents: bigint("target_cents", { mode: "number" }).notNull(),
     currentCents: bigint("current_cents", { mode: "number" }).notNull().default(0),
     targetDate: date("target_date"),
@@ -332,13 +332,13 @@ export const insights = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull(), // duplicate_charge | forgotten_subscription | spending_spike | high_invoice | upcoming_bill | budget_exceeded | high_installment_load
-    severity: text("severity").notNull(), // info | warning | critical
+    kind: text("kind").notNull(),
+    severity: text("severity").notNull(),
     title: text("title").notNull(),
     summary: text("summary").notNull(),
     payloadJson: jsonb("payload_json").notNull().default({}),
     fingerprint: text("fingerprint").notNull(),
-    status: text("status").notNull().default("unread"), // unread | read | dismissed | resolved
+    status: text("status").notNull().default("unread"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [uniqueIndex("uq_insights_fingerprint").on(table.userId, table.fingerprint)],
@@ -368,7 +368,7 @@ export const chatMessages = pgTable(
     sessionId: uuid("session_id")
       .notNull()
       .references(() => chatSessions.id, { onDelete: "cascade" }),
-    role: text("role").notNull(), // user | assistant
+    role: text("role").notNull(),
     content: text("content").notNull(),
     richCardsJson: jsonb("rich_cards_json"),
     toolsUsedJson: jsonb("tools_used_json"),

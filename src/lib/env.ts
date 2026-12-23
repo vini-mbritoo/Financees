@@ -4,6 +4,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   FINANCEES_ALLOW_LOCAL_MODE: z.string().optional(),
   FINANCEES_SESSION_SECRET: z.string().optional(),
+  NEXT_PUBLIC_APP_URL: z.string().optional(),
   NEXT_PUBLIC_SUPABASE_URL: z.string().optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
@@ -52,11 +53,6 @@ export function isPluggyConfigured(): boolean {
   return Boolean(env.PLUGGY_CLIENT_ID?.trim() && env.PLUGGY_CLIENT_SECRET?.trim());
 }
 
-/**
- * Fail-closed em produção:
- * - Em dev/test, modo local é permitido por padrão (ou se FINANCEES_ALLOW_LOCAL_MODE !== "false").
- * - Em produção, só é permitido se FINANCEES_ALLOW_LOCAL_MODE === "true" explicitamente.
- */
 export function isLocalModeAllowed(): boolean {
   const env = getEnv();
   if (isSupabaseConfigured() && isDatabaseConfigured()) {
@@ -79,4 +75,24 @@ export function getSessionSecret(): string {
     );
   }
   return "financees-dev-local-only-secret-change-in-production";
+}
+
+export function getAppBaseUrl(request?: Request): string {
+  const configured = getEnv().NEXT_PUBLIC_APP_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, "");
+  }
+  const prodHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (prodHost) {
+    return `https://${prodHost.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
+  }
+  if (request) {
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    if (forwardedHost) {
+      return `${forwardedProto || "https"}://${forwardedHost}`;
+    }
+    return new URL(request.url).origin;
+  }
+  return "http://localhost:3000";
 }

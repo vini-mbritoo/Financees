@@ -1,17 +1,13 @@
-# Dependencies
 /node_modules
 /.pnp
 .pnp.*
 
-# Next.js build outputs
 /.next/
 /out/
 /build
 
-# Testing & coverage
 /coverage
 
-# Environment variables (NEVER commit real secrets)
 .env
 .env.local
 .env.development.local
@@ -20,15 +16,12 @@
 .env*.local
 !.env.example
 
-# Local Financees runtime store
 /.financees-local/
 
-# Real bank statements (NEVER commit user statements)
 *.ofx
 *.csv
 *.qfx
 
-# Misc
 .DS_Store
 *.pem
 npm-debug.log*

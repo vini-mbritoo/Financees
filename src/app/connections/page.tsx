@@ -145,7 +145,7 @@ export default function ConnectionsPage() {
       onDataChanged={load}
     >
       <div className="space-y-6">
-        {/* Open Finance Pluggy */}
+
         <Card className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -188,7 +188,6 @@ export default function ConnectionsPage() {
           )}
         </Card>
 
-        {/* Importador OFX/CSV */}
         <Card className="space-y-4">
           <div>
             <h2 className="text-base font-semibold">Importar extrato ou fatura (OFX / CSV)</h2>
@@ -299,7 +298,6 @@ export default function ConnectionsPage() {
           )}
         </Card>
 
-        {/* Conexões & Histórico */}
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="space-y-3">
             <h2 className="text-base font-semibold">Conexões ativas</h2>

@@ -1,8 +1,3 @@
-/**
- * Utilitários monetários estritamente em centavos inteiros (ADR-01).
- * Nunca usar float para cálculos financeiros persistidos.
- */
-
 const brlFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -37,10 +32,6 @@ export function formatCompactBRL(cents: number): string {
   return safe < 0 ? `-${formatted}` : formatted;
 }
 
-/**
- * Converte strings em formato BR ("1.234,56", "-R$ 42,90") ou US ("1234.56")
- * para centavos inteiros. Retorna null se inválido.
- */
 export function parseBRLToCents(input: string | number): number | null {
   if (typeof input === "number") {
     if (!Number.isFinite(input)) return null;
@@ -58,16 +49,16 @@ export function parseBRLToCents(input: string | number): number | null {
 
   let normalized = cleaned;
   if (lastComma > lastDot) {
-    // Formato brasileiro: 1.234,56
+
     normalized = cleaned.replace(/\./g, "").replace(",", ".");
   } else if (lastDot > lastComma && lastComma !== -1) {
-    // Formato americano: 1,234.56
+
     normalized = cleaned.replace(/,/g, "");
   } else if (lastComma !== -1 && lastDot === -1) {
-    // Só vírgula: 42,90 ou 42,9
+
     normalized = cleaned.replace(",", ".");
   } else if (lastDot !== -1 && lastComma === -1) {
-    // Se tiver mais de um ponto, são separadores de milhar (ex: 1.234.567)
+
     const dots = (cleaned.match(/\./g) ?? []).length;
     if (dots > 1) {
       normalized = cleaned.replace(/\./g, "");
@@ -81,9 +72,6 @@ export function parseBRLToCents(input: string | number): number | null {
   return isNegative ? -Math.abs(cents) : Math.abs(cents);
 }
 
-/**
- * Divide um valor em centavos em N parcelas exatas, jogando o resto na 1ª parcela.
- */
 export function splitInstallments(totalCents: number, count: number): number[] {
   const safeTotal = Math.abs(assertSafeCents(totalCents));
   const safeCount = Math.max(1, Math.min(48, Math.floor(count)));

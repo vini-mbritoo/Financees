@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { z } from "zod";
-import { isLocalModeAllowed, isSupabaseConfigured, getEnv } from "@/lib/env";
+import { getAppBaseUrl, getEnv, isLocalModeAllowed, isSupabaseConfigured } from "@/lib/env";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import {
@@ -49,10 +49,14 @@ export async function POST(request: Request) {
           },
         },
       );
+      const emailRedirectTo = `${getAppBaseUrl(request)}/auth/callback`;
       const { data, error } = await supabase.auth.signUp({
         email,
         password: body.password,
-        options: { data: { full_name: body.fullName } },
+        options: {
+          data: { full_name: body.fullName },
+          emailRedirectTo,
+        },
       });
       if (error) {
         return fail("AUTH_ERROR", error.message, 400);

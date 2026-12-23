@@ -6,10 +6,6 @@ import { createCardPurchase } from "./credit-card-engine";
 import { refreshUserInsights } from "./insights-engine";
 import { recordDailyInvestmentSnapshot } from "./investments-service";
 
-/**
- * Popula dados fictícios realistas em pt-BR SOMENTE quando o usuário clicar
- * explicitamente em "Carregar dados de exemplo" na tela vazia.
- */
 export async function seedDemoDataForUser(repo: FinanceRepository, userId: string) {
   const existingAccounts = await repo.listAccounts(userId);
   if (existingAccounts.length > 0) {
@@ -21,7 +17,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
   const prevMonth = addMonthsToKey(refMonth, -1);
   const today = todayISO();
 
-  // Contas bancárias
   const nubank = await repo.saveAccount(userId, {
     id: crypto.randomUUID(),
     userId,
@@ -70,7 +65,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     createdAt: nowIso,
   });
 
-  // Cartões de crédito
   const cardInter = await repo.saveCreditCard(userId, {
     id: crypto.randomUUID(),
     userId,
@@ -107,7 +101,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     createdAt: nowIso,
   });
 
-  // Lançamentos em conta (mês anterior + atual)
   const accountTxs: Array<{
     accountId: string;
     type: "income" | "expense";
@@ -127,7 +120,7 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     { accountId: nubank.id, type: "expense", amountCents: 17_240, desc: "Energia Elétrica Enel", catId: "10000000-0000-4000-8000-000000000012", date: clampDayToMonth(refMonth, 14) },
     { accountId: inter.id, type: "expense", amountCents: 84_520, desc: "Supermercado Pão de Açúcar", catId: "10000000-0000-4000-8000-000000000011", date: clampDayToMonth(refMonth, 15) },
     { accountId: nubank.id, type: "expense", amountCents: 4_490, desc: "Spotify Família", catId: "10000000-0000-4000-8000-000000000015", date: clampDayToMonth(refMonth, 14) },
-    // Possível cobrança duplicada para demonstrar o detector estilo Pierre!
+
     { accountId: nubank.id, type: "expense", amountCents: 5_590, desc: "StreamingMax Brasil", catId: "10000000-0000-4000-8000-000000000015", date: clampDayToMonth(refMonth, 17) },
     { accountId: nubank.id, type: "expense", amountCents: 5_590, desc: "StreamingMax Brasil", catId: "10000000-0000-4000-8000-000000000015", date: clampDayToMonth(refMonth, 18) },
   ];
@@ -159,7 +152,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     });
   }
 
-  // Compras nos cartões (incluindo parceladas futuras!)
   await createCardPurchase(repo, userId, {
     cardId: cardInter.id,
     description: "Notebook Trabalho",
@@ -209,7 +201,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     installments: 1,
   });
 
-  // Investimentos e fundos
   const invCdb = await repo.saveInvestment(userId, {
     id: crypto.randomUUID(),
     userId,
@@ -292,7 +283,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
 
   await recordDailyInvestmentSnapshot(repo, userId);
 
-  // Orçamentos
   await repo.saveBudget(userId, {
     id: crypto.randomUUID(),
     userId,
@@ -321,7 +311,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     createdAt: nowIso,
   });
 
-  // Metas
   await repo.saveGoal(userId, {
     id: crypto.randomUUID(),
     userId,
@@ -345,7 +334,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     createdAt: nowIso,
   });
 
-  // Assinaturas e contas fixas
   const recurringDefs = [
     { name: "Aluguel + Condomínio", amount: 245_000, day: 8, isSub: false, catId: "10000000-0000-4000-8000-000000000012" },
     { name: "Energia Elétrica", amount: 17_000, day: 14, isSub: false, catId: "10000000-0000-4000-8000-000000000012" },
@@ -371,7 +359,6 @@ export async function seedDemoDataForUser(repo: FinanceRepository, userId: strin
     });
   }
 
-  // Conexão demonstrativa manual
   await repo.saveConnection(userId, {
     id: crypto.randomUUID(),
     userId,

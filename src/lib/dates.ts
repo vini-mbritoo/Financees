@@ -1,7 +1,3 @@
-/**
- * Utilitários de datas (YYYY-MM-DD / YYYY-MM) em timezone local sem drift UTC.
- */
-
 export function todayISO(): string {
   const now = new Date();
   const y = now.getFullYear();

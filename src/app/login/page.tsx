@@ -18,6 +18,12 @@ export default function LoginPage() {
   const [authModeInfo, setAuthModeInfo] = useState<string>("local");
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("error") === "email_confirmation_failed") {
+      setError(
+        "O link de confirmação expirou ou já foi usado. Tente fazer login ou criar a conta novamente.",
+      );
+    }
     fetch("/api/v1/auth/me")
       .then((r) => r.json())
       .then((j) => {
@@ -73,7 +79,7 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary grid lg:grid-cols-2">
-      {/* Coluna editorial (Desktop) */}
+
       <div className="hidden lg:flex flex-col justify-between border-r border-border-subtle bg-surface p-12">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-elevated border border-border-subtle">
@@ -112,7 +118,6 @@ export default function LoginPage() {
         </p>
       </div>
 
-      {/* Formulário */}
       <div className="flex items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-md space-y-6">
           <div className="flex items-center gap-2.5 lg:hidden">

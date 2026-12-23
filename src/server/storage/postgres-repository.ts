@@ -31,10 +31,6 @@ function toIso(d: Date | string | null | undefined): string | null {
   return d instanceof Date ? d.toISOString() : d;
 }
 
-/**
- * Repositório PostgreSQL (Drizzle ORM) para o novo projeto Supabase dedicado ao Financees.
- * Mantém checagem explícita de `userId` em TODAS as queries (defesa em profundidade junto com RLS).
- */
 export class PostgresDrizzleRepository implements FinanceRepository {
   private readonly db;
 
@@ -87,7 +83,7 @@ export class PostgresDrizzleRepository implements FinanceRepository {
   }
 
   async getLocalUserByEmail(): Promise<LocalAuthUser | null> {
-    return null; // Autenticação gerenciada pelo Supabase Auth no modo PostgreSQL
+    return null;
   }
   async getLocalUserById(): Promise<LocalAuthUser | null> {
     return null;

@@ -126,7 +126,7 @@ export default function PlanningPage() {
       onDataChanged={load}
     >
       <div className="space-y-6">
-        {/* Reserva de emergência sugerida */}
+
         {data && (
           <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-accent/25">
             <div className="flex items-start gap-3">
@@ -151,7 +151,6 @@ export default function PlanningPage() {
           </Card>
         )}
 
-        {/* Abas */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-lg border border-border-subtle bg-elevated p-1 gap-1">
             {(

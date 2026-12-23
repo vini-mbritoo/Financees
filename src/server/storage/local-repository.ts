@@ -79,11 +79,6 @@ function upsertById<T extends { id: string }>(arr: T[], item: T): T {
   return item;
 }
 
-/**
- * Repositório local atômico (write-temp + rename) para desenvolvimento e testes
- * antes da conexão com o novo projeto Supabase.
- * Isola estritamente todos os registros por `userId`.
- */
 export class LocalFileRepository implements FinanceRepository {
   private readonly filePath: string;
   private cache: LocalStoreData | null = null;
@@ -104,7 +99,7 @@ export class LocalFileRepository implements FinanceRepository {
         return this.cache;
       }
     } catch {
-      // Se o arquivo estiver corrompido, não apaga automaticamente em disco silenciosamente.
+
       throw new Error("Não foi possível ler o banco local (.financees-local/store.json).");
     }
     this.cache = emptyStore();

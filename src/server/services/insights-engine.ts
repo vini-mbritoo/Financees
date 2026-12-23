@@ -15,11 +15,6 @@ export interface GeneratedInsightCandidate {
   payloadJson: Record<string, unknown>;
 }
 
-/**
- * Motor determinístico de insights proativos inspirado no Pierre.
- * Detecta: cobranças duplicadas, assinaturas recorrentes, picos por categoria,
- * orçamentos estourados, faturas fechando/vencendo e peso de parcelas futuras.
- */
 export function detectFinancialInsights(
   snapshot: UserFinancialSnapshot,
   refMonth = currentMonthKey(),
@@ -30,7 +25,6 @@ export function detectFinancialInsights(
     (t) => t.status !== "canceled" && t.type === "expense",
   );
 
-  // 1. Possíveis cobranças duplicadas (mesmo estabelecimento + mesmo valor em <= 2 dias)
   const seenPairs = new Set<string>();
   const expensesByKey = new Map<string, typeof activeTxs>();
   for (const tx of activeTxs) {
@@ -65,7 +59,6 @@ export function detectFinancialInsights(
     }
   }
 
-  // 2. Assinaturas / recorrências detectadas automaticamente em meses distintos
   const byMerchantMonths = new Map<string, { months: Set<string>; sample: (typeof activeTxs)[number] }>();
   for (const tx of activeTxs) {
     if (tx.installmentTotal && tx.installmentTotal > 1) continue;
@@ -94,7 +87,6 @@ export function detectFinancialInsights(
     }
   }
 
-  // 3. Orçamentos em alerta (>= 80%) ou excedidos (> 100%)
   const planning = buildPlanningSummary(snapshot, refMonth);
   for (const b of planning.budgets) {
     if (b.status === "exceeded") {
@@ -118,7 +110,6 @@ export function detectFinancialInsights(
     }
   }
 
-  // 4. Pico de gasto por categoria (> 135% da média dos 2 meses anteriores, mínimo R$ 200)
   const prevMonths = [addMonthsToKey(refMonth, -1), addMonthsToKey(refMonth, -2)];
   const catMap = new Map(snapshot.categories.map((c) => [c.id, c]));
   const currentByCat = new Map<string, number>();
@@ -151,7 +142,6 @@ export function detectFinancialInsights(
     }
   }
 
-  // 5. Faturas de cartão próximas do fechamento ou vencimento e uso elevado de limite
   for (const card of snapshot.creditCards) {
     const summary = buildCardSummary(card, snapshot.invoices, snapshot.transactions, refMonth, refToday);
     if (summary.usagePct >= 75) {
@@ -182,7 +172,6 @@ export function detectFinancialInsights(
     }
   }
 
-  // 6. Peso de parcelas futuras no mês seguinte
   const nextMonth = addMonthsToKey(refMonth, 1);
   const nextMonthInstallmentsCents = activeTxs
     .filter(
@@ -226,7 +215,7 @@ export async function refreshUserInsights(
   for (const c of candidates) {
     const existing = existingByFp.get(c.fingerprint);
     if (existing && (existing.status === "dismissed" || existing.status === "resolved")) {
-      continue; // Respeita decisão anterior do usuário
+      continue;
     }
     await repo.saveInsight(userId, {
       id: existing?.id ?? crypto.randomUUID(),

@@ -21,7 +21,7 @@ export interface InvestmentsSummaryDTO {
   totalCurrentCents: number;
   totalReturnCents: number;
   totalReturnPct: number;
-  highLiquidityCents: number; // D+0 / D+1
+  highLiquidityCents: number;
   allocation: Array<{
     assetClass: string;
     label: string;

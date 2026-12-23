@@ -29,7 +29,6 @@ export async function createManualTransaction(
     throw new AppError("INVALID_AMOUNT", "Informe um valor maior que zero.", 400);
   }
 
-  // Compra no cartão de crédito (com ou sem parcelas)
   if (input.creditCardId) {
     if (input.type !== "expense") {
       throw new AppError("INVALID_OPERATION", "Lançamentos em cartão devem ser do tipo despesa.", 400);
@@ -45,7 +44,6 @@ export async function createManualTransaction(
     });
   }
 
-  // Transferência entre contas
   if (input.type === "transfer") {
     if (!input.accountId || !input.toAccountId) {
       throw new AppError("MISSING_ACCOUNTS", "Selecione as contas de origem e destino.", 400);
@@ -97,7 +95,6 @@ export async function createManualTransaction(
     return { transactions: [outTx] };
   }
 
-  // Receita ou despesa em conta
   if (!input.accountId) {
     throw new AppError("MISSING_ACCOUNT", "Selecione uma conta ou cartão de crédito.", 400);
   }

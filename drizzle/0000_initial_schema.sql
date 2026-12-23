@@ -1,10 +1,5 @@
--- Financees — Migration Inicial PostgreSQL + Row Level Security (RLS)
--- IMPORTANTE: Execute este SQL SOMENTE em um NOVO projeto Supabase dedicado ao Financees.
--- NÃO execute no projeto Supabase do app FITOOD.
-
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. Profiles (espelha auth.users do Supabase)
 CREATE TABLE IF NOT EXISTS profiles (
   id uuid PRIMARY KEY,
   email text NOT NULL,
@@ -15,7 +10,6 @@ CREATE TABLE IF NOT EXISTS profiles (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2. Bank Connections (Manual, OFX/CSV, Pluggy Open Finance)
 CREATE TABLE IF NOT EXISTS bank_connections (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -32,7 +26,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_bank_connections_external
   ON bank_connections(user_id, provider, external_item_id)
   WHERE external_item_id IS NOT NULL;
 
--- 3. Accounts
 CREATE TABLE IF NOT EXISTS accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -53,7 +46,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_accounts_external
   ON accounts(user_id, external_account_id)
   WHERE external_account_id IS NOT NULL;
 
--- 4. Credit Cards
 CREATE TABLE IF NOT EXISTS credit_cards (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -73,7 +65,6 @@ CREATE TABLE IF NOT EXISTS credit_cards (
 );
 CREATE INDEX IF NOT EXISTS idx_credit_cards_user ON credit_cards(user_id);
 
--- 5. Card Invoices
 CREATE TABLE IF NOT EXISTS card_invoices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -89,7 +80,6 @@ CREATE TABLE IF NOT EXISTS card_invoices (
 CREATE INDEX IF NOT EXISTS idx_card_invoices_user_month ON card_invoices(user_id, reference_month);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_card_invoice_month ON card_invoices(credit_card_id, reference_month);
 
--- 6. Categories (user_id NULL = categoria padrão do sistema)
 CREATE TABLE IF NOT EXISTS categories (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid REFERENCES profiles(id) ON DELETE CASCADE,
@@ -101,7 +91,6 @@ CREATE TABLE IF NOT EXISTS categories (
 );
 CREATE INDEX IF NOT EXISTS idx_categories_user ON categories(user_id);
 
--- 7. Import Batches
 CREATE TABLE IF NOT EXISTS import_batches (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -114,7 +103,6 @@ CREATE TABLE IF NOT EXISTS import_batches (
 );
 CREATE INDEX IF NOT EXISTS idx_import_batches_user ON import_batches(user_id);
 
--- 8. Transactions
 CREATE TABLE IF NOT EXISTS transactions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -145,7 +133,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_external
   ON transactions(user_id, source, external_id)
   WHERE external_id IS NOT NULL;
 
--- 9. Recurring Items & Subscriptions
 CREATE TABLE IF NOT EXISTS recurring_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -163,7 +150,6 @@ CREATE TABLE IF NOT EXISTS recurring_items (
 );
 CREATE INDEX IF NOT EXISTS idx_recurring_items_user ON recurring_items(user_id);
 
--- 10. Investments & Funds
 CREATE TABLE IF NOT EXISTS investments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -185,7 +171,6 @@ CREATE TABLE IF NOT EXISTS investments (
 );
 CREATE INDEX IF NOT EXISTS idx_investments_user ON investments(user_id);
 
--- 11. Investment Snapshots
 CREATE TABLE IF NOT EXISTS investment_snapshots (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -197,7 +182,6 @@ CREATE TABLE IF NOT EXISTS investment_snapshots (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_investment_snapshot_day ON investment_snapshots(user_id, snapshot_date);
 
--- 12. Budgets
 CREATE TABLE IF NOT EXISTS budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -209,7 +193,6 @@ CREATE TABLE IF NOT EXISTS budgets (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_budget_user_cat_month ON budgets(user_id, category_id, reference_month);
 
--- 13. Goals
 CREATE TABLE IF NOT EXISTS goals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -223,7 +206,6 @@ CREATE TABLE IF NOT EXISTS goals (
 );
 CREATE INDEX IF NOT EXISTS idx_goals_user ON goals(user_id);
 
--- 14. Insights (Alertas Proativos estilo Pierre)
 CREATE TABLE IF NOT EXISTS insights (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -238,7 +220,6 @@ CREATE TABLE IF NOT EXISTS insights (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_insights_fingerprint ON insights(user_id, fingerprint);
 
--- 15. Chat Sessions & Messages (Copiloto IA)
 CREATE TABLE IF NOT EXISTS chat_sessions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -261,7 +242,6 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id);
 
--- 16. Webhook Events (idempotência server-side)
 CREATE TABLE IF NOT EXISTS webhook_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   provider text NOT NULL,
@@ -271,7 +251,6 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_webhook_provider_event ON webhook_events(provider, event_id);
 
--- 17. Audit Logs
 CREATE TABLE IF NOT EXISTS audit_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid REFERENCES profiles(id) ON DELETE SET NULL,
@@ -283,9 +262,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id);
 
--- ============================================================================
--- ROW LEVEL SECURITY (RLS) — Isolamento estrito por usuário (auth.uid())
--- ============================================================================
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY profiles_self_select ON profiles FOR SELECT USING (auth.uid() = id);
 CREATE POLICY profiles_self_insert ON profiles FOR INSERT WITH CHECK (auth.uid() = id);
@@ -328,12 +304,10 @@ CREATE POLICY categories_write ON categories FOR INSERT WITH CHECK (auth.uid() =
 CREATE POLICY categories_update ON categories FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 CREATE POLICY categories_delete ON categories FOR DELETE USING (auth.uid() = user_id);
 
--- webhook_events e audit_logs: sem acesso direto ao cliente; apenas service_role/backend
 ALTER TABLE webhook_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY audit_logs_read_own ON audit_logs FOR SELECT USING (auth.uid() = user_id);
 
--- Categorias padrão do sistema (idempotente)
 INSERT INTO categories (id, user_id, name, kind, icon, color) VALUES
   ('10000000-0000-4000-8000-000000000001', NULL, 'Salário', 'income', 'briefcase', '#34D399'),
   ('10000000-0000-4000-8000-000000000002', NULL, 'Freelance / Extra', 'income', 'sparkles', '#2DD4BF'),

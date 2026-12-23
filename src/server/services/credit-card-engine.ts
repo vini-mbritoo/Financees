@@ -17,10 +17,6 @@ import type {
   TransactionRecord,
 } from "@/server/storage/types";
 
-/**
- * Determina o mês de referência da fatura (YYYY-MM) para uma compra em `occurredAt`.
- * Se o dia da compra for maior ou igual ao dia de fechamento, cai na fatura do mês seguinte.
- */
 export function resolveInvoiceReferenceMonth(
   occurredAt: string,
   closingDay: number,
@@ -36,7 +32,7 @@ export function resolveInvoiceReferenceMonth(
 
 export function resolveInvoiceDates(referenceMonth: string, closingDay: number, dueDay: number) {
   const closingDate = clampDayToMonth(referenceMonth, closingDay);
-  // Se o dia de vencimento for menor que o fechamento, vence no mês seguinte
+
   const dueMonth = dueDay <= closingDay ? addMonthsToKey(referenceMonth, 1) : referenceMonth;
   const dueDate = clampDayToMonth(dueMonth, dueDay);
   return { closingDate, dueDate };
@@ -89,9 +85,6 @@ export async function ensureInvoiceForMonth(
   return repo.saveInvoice(userId, invoice);
 }
 
-/**
- * Recalcula o total e status de uma fatura a partir das transações vinculadas.
- */
 export async function recalculateCardInvoices(
   repo: FinanceRepository,
   userId: string,
@@ -181,7 +174,6 @@ export function buildCardSummary(
   const cardInvoices = invoices.filter((i) => i.creditCardId === card.id);
   const invMap = new Map(cardInvoices.map((i) => [i.referenceMonth, i]));
 
-  // Limite comprometido = saldo ainda não pago de todas as faturas (inclui parcelas futuras)
   const usedCents = cardInvoices.reduce(
     (sum, inv) => sum + Math.max(0, inv.totalCents - inv.paidCents),
     0,
@@ -189,7 +181,6 @@ export function buildCardSummary(
   const availableCents = card.limitCents - usedCents;
   const usagePct = percentOf(usedCents, card.limitCents);
 
-  // Linha do tempo: mês anterior + atual + próximos 5 meses
   const timelineMonths = [-1, 0, 1, 2, 3, 4, 5].map((offset) =>
     addMonthsToKey(refMonth, offset),
   );
@@ -222,7 +213,6 @@ export function buildCardSummary(
 
   const currentInvoice = timeline.find((t) => t.isCurrent) ?? null;
 
-  // Parcelamentos ativos
   const groups = new Map<string, TransactionRecord[]>();
   for (const tx of transactions) {
     if (
@@ -371,13 +361,11 @@ export async function payCardInvoice(
   }
   const paymentAmount = openBalance > 0 ? Math.min(input.amountCents, openBalance) : input.amountCents;
 
-  // Debita a conta bancária
   await repo.saveAccount(userId, {
     ...account,
     balanceCents: account.balanceCents - paymentAmount,
   });
 
-  // Registra lançamento de pagamento de fatura (não conta como nova despesa duplicada no fluxo)
   const paymentTx: TransactionRecord = {
     id: crypto.randomUUID(),
     userId,

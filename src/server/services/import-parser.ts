@@ -5,10 +5,10 @@ import type { CategoryRecord } from "@/server/storage/types";
 
 export interface ParsedStatementItem {
   externalId: string;
-  occurredAt: string; // YYYY-MM-DD
+  occurredAt: string;
   description: string;
   merchantNormalized: string;
-  amountCents: number; // sempre positivo
+  amountCents: number;
   type: "income" | "expense";
   suggestedCategoryId: string | null;
   suggestedCategoryName: string | null;
@@ -24,15 +24,15 @@ function hashId(parts: string[]): string {
 
 function normalizeDateToken(raw: string): string | null {
   const s = raw.trim();
-  // YYYYMMDD (OFX)
+
   if (/^\d{8}/.test(s)) {
     return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
   }
-  // YYYY-MM-DD
+
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
     return s.slice(0, 10);
   }
-  // DD/MM/YYYY ou DD-MM-YYYY
+
   const br = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
   if (br) {
     return `${br[3]}-${br[2]}-${br[1]}`;

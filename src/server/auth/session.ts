@@ -6,7 +6,7 @@ import { AppError } from "@/server/http";
 import { getRepository } from "@/server/storage/repository";
 
 export const SESSION_COOKIE_NAME = "financees_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 dias
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 export interface SessionUser {
   id: string;

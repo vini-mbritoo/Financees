@@ -194,7 +194,7 @@ export default function CardsPage() {
           />
         ) : (
           <div className="space-y-5 min-w-0">
-            {/* Seletor de cartões */}
+
             <div className="flex max-w-full min-w-0 gap-3 overflow-x-auto pb-1">
               {cards.map((cs) => {
                 const isSel = cs.card.id === active.card.id;
@@ -235,7 +235,6 @@ export default function CardsPage() {
               })}
             </div>
 
-            {/* Linha do tempo de faturas (6+ meses) */}
             <Card className="space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -328,7 +327,6 @@ export default function CardsPage() {
               )}
             </Card>
 
-            {/* Parcelamentos ativos */}
             <Card className="space-y-3">
               <h2 className="text-base font-semibold">
                 Parcelamentos ativos ({active.activeInstallments.length})

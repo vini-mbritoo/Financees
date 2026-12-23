@@ -200,7 +200,7 @@ export default function DashboardPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Hero Patrimônio Líquido */}
+
           <Card className="p-6">
             <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
               <div className="space-y-2">
@@ -241,7 +241,6 @@ export default function DashboardPage() {
             </div>
           </Card>
 
-          {/* Barra Conversacional do Copiloto IA (estilo Pierre) */}
           <Card className="p-4 border-accent-ai/30">
             <form onSubmit={handleAskCopilot} className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
@@ -279,7 +278,6 @@ export default function DashboardPage() {
             </div>
           </Card>
 
-          {/* Feed de Insights Proativos */}
           {data.unreadInsights.length > 0 && (
             <section aria-labelledby="insights-heading" className="space-y-3">
               <div className="flex items-center justify-between">
@@ -332,7 +330,6 @@ export default function DashboardPage() {
             </section>
           )}
 
-          {/* Fluxo do Mês + Cartões */}
           <div className="grid gap-5 lg:grid-cols-2">
             <Card className="space-y-4">
               <div className="flex items-center justify-between">
@@ -464,7 +461,6 @@ export default function DashboardPage() {
             </Card>
           </div>
 
-          {/* Últimas Movimentações */}
           <Card className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold">Últimas movimentações</h2>

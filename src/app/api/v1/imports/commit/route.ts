@@ -76,7 +76,6 @@ export async function POST(request: Request) {
 
     const { inserted, skipped } = await repo.saveTransactionsBulk(user.id, txs);
 
-    // Atualiza saldo da conta bancária apenas para os lançamentos efetivamente novos
     if (body.accountId && !body.creditCardId && inserted > 0) {
       const acc = await repo.getAccount(user.id, body.accountId);
       if (acc) {

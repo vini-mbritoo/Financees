@@ -21,7 +21,7 @@ export function checkRateLimit(
 
   if (!current || now >= current.resetAt) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });
-    // Limpeza oportunista se mapa crescer demais
+
     if (buckets.size > 5000) {
       for (const [k, v] of buckets.entries()) {
         if (now >= v.resetAt) buckets.delete(k);

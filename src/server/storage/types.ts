@@ -101,9 +101,9 @@ export interface CardInvoiceRecord {
   id: string;
   userId: string;
   creditCardId: string;
-  referenceMonth: string; // YYYY-MM
-  closingDate: string; // YYYY-MM-DD
-  dueDate: string; // YYYY-MM-DD
+  referenceMonth: string;
+  closingDate: string;
+  dueDate: string;
   totalCents: number;
   paidCents: number;
   status: InvoiceStatus;
@@ -131,8 +131,8 @@ export interface TransactionRecord {
   amountCents: number;
   description: string;
   merchantNormalized: string;
-  occurredAt: string; // YYYY-MM-DD
-  competenceDate: string; // YYYY-MM-DD
+  occurredAt: string;
+  competenceDate: string;
   installmentGroupId: string | null;
   installmentNumber: number | null;
   installmentTotal: number | null;

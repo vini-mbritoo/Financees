@@ -21,10 +21,6 @@ function sanitizeUntrustedText(text: string): string {
   return text.replace(/<\/?untrusted_financial_data>/gi, "").slice(0, 140);
 }
 
-/**
- * 8 ferramentas determinísticas SOMENTE LEITURA (ADR-04).
- * Todas recebem o snapshot já escopado estritamente pelo userId autenticado.
- */
 export function buildReadOnlyTools(snapshot: UserFinancialSnapshot) {
   const refMonth = currentMonthKey();
   const dash = computeNetWorthDashboard(snapshot, refMonth);
@@ -169,7 +165,6 @@ function buildLocalAnalyticalReply(
   const toolsUsed: string[] = [];
   const richCards: RichCard[] = [];
 
-  // 1. Simulação de compra parcelada ("simular 2400 em 10x", "posso parcelar 1.500 em 6x")
   const simMatch = q.match(/(?:simular|parcelar|comprar|cabe|posso).*?([\d.,]+)\s*(?:em|x)\s*(\d{1,2})\s*x?/i);
   if (simMatch) {
     const cents = parseBRLToCents(simMatch[1]);
@@ -204,7 +199,6 @@ function buildLocalAnalyticalReply(
     }
   }
 
-  // 2. Cartões e faturas futuras
   if (/cartao|cartoes|fatura|limite|parcela/.test(q)) {
     toolsUsed.push("getCreditCardsAndFutureInvoices");
     const data = tools.getCreditCardsAndFutureInvoices();
@@ -241,7 +235,6 @@ function buildLocalAnalyticalReply(
     };
   }
 
-  // 3. Investimentos e fundos
   if (/invest|fundo|patrimonio|cdb|acao|acoes|fii|rentabilidade|rendeu|alocacao/.test(q)) {
     toolsUsed.push("getInvestmentsSummary", "getNetWorthSummary");
     const inv = tools.getInvestmentsSummary();
@@ -279,7 +272,6 @@ function buildLocalAnalyticalReply(
     };
   }
 
-  // 4. Assinaturas / contas fixas
   if (/assinatura|fixa|recorrente|streaming|mensalidade|cancelar/.test(q)) {
     toolsUsed.push("getRecurringAndSubscriptions");
     const rec = tools.getRecurringAndSubscriptions();
@@ -308,7 +300,6 @@ function buildLocalAnalyticalReply(
     };
   }
 
-  // 5. Alertas / duplicidades / anomalias
   if (/alerta|insight|duplic|anomalia|atencao|problema|revisar/.test(q)) {
     toolsUsed.push("getActiveInsights");
     const ins = tools.getActiveInsights();
@@ -336,7 +327,6 @@ function buildLocalAnalyticalReply(
     };
   }
 
-  // 6. Gastos por categoria ou fluxo do mês
   if (/gast|categoria|despesa|receita|fluxo|mercado|alimenta|transporte|saldo|mes|sobra/.test(q)) {
     toolsUsed.push("getMonthlyCashflow", "getSpendingByCategory");
     const cf = tools.getMonthlyCashflow();
@@ -371,7 +361,6 @@ function buildLocalAnalyticalReply(
     };
   }
 
-  // 7. Visão geral padrão
   toolsUsed.push("getNetWorthSummary", "getMonthlyCashflow", "getActiveInsights");
   const nw = tools.getNetWorthSummary();
   const cf = tools.getMonthlyCashflow();

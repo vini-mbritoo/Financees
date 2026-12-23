@@ -17,7 +17,7 @@ const QUICK_PROMPTS = [
 ];
 
 function renderRichMarkdown(text: string) {
-  // Renderização segura (sem dangerouslySetInnerHTML): apenas **negrito** e *itálico*
+
   const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
   return parts.map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**")) {
