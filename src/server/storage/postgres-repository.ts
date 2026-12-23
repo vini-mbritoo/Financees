@@ -307,7 +307,9 @@ export class PostgresDrizzleRepository implements FinanceRepository {
       .onConflictDoUpdate({
         target: schema.bankConnections.id,
         set: {
+          institutionName: c.institutionName,
           status: c.status,
+          consentExpiresAt: c.consentExpiresAt ? new Date(c.consentExpiresAt) : null,
           lastSyncedAt: c.lastSyncedAt ? new Date(c.lastSyncedAt) : null,
         },
       });

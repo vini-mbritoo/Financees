@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { currentMonthKey } from "@/lib/dates";
 import { getEnv, isPluggyConfigured } from "@/lib/env";
 import { normalizeMerchant, slugifyCategoryHint } from "@/lib/format";
 import { AppError } from "@/server/http";
@@ -8,7 +9,12 @@ import type {
   CategoryRecord,
   TransactionRecord,
 } from "@/server/storage/types";
-import { recalculateCardInvoices } from "./credit-card-engine";
+import {
+  computeInvoiceStatus,
+  recalculateCardInvoices,
+  resolveInvoiceDates,
+  resolveInvoiceReferenceMonth,
+} from "./credit-card-engine";
 import { refreshUserInsights } from "./insights-engine";
 import { recordDailyInvestmentSnapshot } from "./investments-service";
 
@@ -30,6 +36,16 @@ export interface PluggyAccountPayload {
   };
 }
 
+export interface PluggyCreditCardMetadata {
+  cardNumber?: string | null;
+  billForecastDate?: string | null;
+  billPostDate?: string | null;
+  purchaseDate?: string | null;
+  totalInstallments?: number | null;
+  installmentNumber?: number | null;
+  paymentType?: string | null;
+}
+
 export interface PluggyTransactionPayload {
   id: string;
   description: string;
@@ -38,6 +54,7 @@ export interface PluggyTransactionPayload {
   type?: string;
   status?: string;
   category?: string;
+  creditCardMetadata?: PluggyCreditCardMetadata | null;
 }
 
 export interface PluggyInvestmentPayload {
@@ -52,6 +69,43 @@ export interface PluggyInvestmentPayload {
   amount?: number;
   dueDate?: string;
   institution?: { name?: string };
+}
+
+function deterministicUuid(seed: string): string {
+  const hex = crypto.createHash("sha256").update(seed).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function isGenericInstitutionName(name: string | undefined | null): boolean {
+  if (!name) return true;
+  const trimmed = name.trim();
+  return (
+    trimmed.length === 0 ||
+    trimmed === "MeuPluggy" ||
+    trimmed === "Instituição Open Finance"
+  );
+}
+
+function resolveNextPluggyTransactionsUrl(next: string | null | undefined): string | null {
+  if (!next || typeof next !== "string") return null;
+  const trimmed = next.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.origin !== PLUGGY_BASE_URL) return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+  if (trimmed.startsWith("/")) {
+    return `${PLUGGY_BASE_URL}${trimmed}`;
+  }
+  if (trimmed.startsWith("?")) {
+    return `${PLUGGY_BASE_URL}/v2/transactions${trimmed}`;
+  }
+  return null;
 }
 
 export function mapPluggyAssetClass(rawType?: string): AssetClass {
@@ -73,16 +127,25 @@ export function normalizePluggyTransaction(
     accountId: string | null;
     creditCardId: string | null;
     categories: CategoryRecord[];
+    closingDay?: number;
   },
 ): TransactionRecord | null {
   const rawAmt = Number(tx.amount ?? 0);
   if (!Number.isFinite(rawAmt) || rawAmt === 0) return null;
 
   const isCard = Boolean(ctx.creditCardId);
-  const type: "income" | "expense" = isCard
-    ? rawAmt < 0
-      ? "income"
-      : "expense"
+  const description = (tx.description || "Lançamento Open Finance").slice(0, 140);
+  const isCardCredit = isCard && (tx.type?.toUpperCase() === "CREDIT" || rawAmt < 0);
+  const isInvoicePayment =
+    isCardCredit &&
+    /pagamento recebido|pagto fatura|pagamento de fatura/i.test(description);
+
+  const type: TransactionRecord["type"] = isCard
+    ? isInvoicePayment
+      ? "invoice_payment"
+      : isCardCredit
+        ? "income"
+        : "expense"
     : tx.type?.toUpperCase() === "CREDIT" || rawAmt > 0
       ? "income"
       : "expense";
@@ -93,15 +156,47 @@ export function normalizePluggyTransaction(
   const occurredAt = String(tx.date ?? "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(occurredAt)) return null;
 
-  const description = (tx.description || "Lançamento Open Finance").slice(0, 140);
+  const meta = tx.creditCardMetadata ?? null;
+  const forecastMonth = meta?.billForecastDate?.slice(0, 7) ?? "";
+  const competenceDate = isCard
+    ? /^\d{4}-\d{2}$/.test(forecastMonth)
+      ? `${forecastMonth}-01`
+      : `${resolveInvoiceReferenceMonth(occurredAt, ctx.closingDay ?? 3)}-01`
+    : occurredAt;
+
+  const rawTotalInstallments = Number(meta?.totalInstallments ?? 0);
+  const hasInstallments =
+    isCard && Number.isFinite(rawTotalInstallments) && rawTotalInstallments > 1;
+  const installmentTotal = hasInstallments ? Math.round(rawTotalInstallments) : null;
+  const rawInstallmentNumber = Number(meta?.installmentNumber ?? 0);
+  const installmentNumber =
+    hasInstallments && Number.isFinite(rawInstallmentNumber) && rawInstallmentNumber > 0
+      ? Math.round(rawInstallmentNumber)
+      : null;
+
+  const merchantNormalized = normalizeMerchant(description);
+  const merchantBase = normalizeMerchant(
+    description
+      .replace(/\(\s*\d+\s*\/\s*\d+\s*\)/g, " ")
+      .replace(/\b\d+\s*\/\s*\d+\b/g, " "),
+  );
+  const purchaseAnchor = (meta?.purchaseDate ?? occurredAt).slice(0, 10);
+  const installmentGroupId =
+    hasInstallments && installmentTotal
+      ? deterministicUuid(
+          `${ctx.creditCardId}|${merchantBase}|${purchaseAnchor}|${installmentTotal}`,
+        )
+      : null;
+
   const hint = slugifyCategoryHint(description) ?? tx.category ?? null;
-  const matchedCat = hint
-    ? ctx.categories.find(
-        (c) =>
-          c.name.toLowerCase() === hint.toLowerCase() &&
-          (type === "income" ? c.kind === "income" : c.kind === "expense"),
-      )
-    : undefined;
+  const matchedCat =
+    hint && type !== "invoice_payment"
+      ? ctx.categories.find(
+          (c) =>
+            c.name.toLowerCase() === hint.toLowerCase() &&
+            (type === "income" ? c.kind === "income" : c.kind === "expense"),
+        )
+      : undefined;
 
   return {
     id: crypto.randomUUID(),
@@ -113,12 +208,12 @@ export function normalizePluggyTransaction(
     type,
     amountCents,
     description,
-    merchantNormalized: normalizeMerchant(description),
+    merchantNormalized,
     occurredAt,
-    competenceDate: occurredAt,
-    installmentGroupId: null,
-    installmentNumber: null,
-    installmentTotal: null,
+    competenceDate,
+    installmentGroupId,
+    installmentNumber,
+    installmentTotal,
     transferGroupId: null,
     status: tx.status?.toUpperCase() === "PENDING" ? "pending" : "posted",
     source: "pluggy",
@@ -214,7 +309,7 @@ export async function syncPluggyItem(
   const apiKey = await getPluggyApiKey();
   const headers = { "X-API-KEY": apiKey };
 
-  let institutionName = "Instituição Open Finance";
+  let remoteInstitutionName = "Instituição Open Finance";
   let consentExpiresAt: string | null = null;
   try {
     const itemRes = await fetch(
@@ -226,7 +321,7 @@ export async function syncPluggyItem(
         connector?: { name?: string };
         consentExpiresAt?: string | null;
       };
-      if (itemData.connector?.name) institutionName = itemData.connector.name;
+      if (itemData.connector?.name) remoteInstitutionName = itemData.connector.name;
       if (itemData.consentExpiresAt) consentExpiresAt = itemData.consentExpiresAt;
     }
   } catch {
@@ -262,11 +357,15 @@ export async function syncPluggyItem(
   let conn = connections.find(
     (c) => c.provider === "pluggy" && c.externalItemId === itemId,
   );
+  const resolvedInstitutionName = !isGenericInstitutionName(conn?.institutionName)
+    ? conn!.institutionName
+    : remoteInstitutionName;
+
   conn = await repo.saveConnection(userId, {
     id: conn?.id ?? crypto.randomUUID(),
     userId,
     provider: "pluggy",
-    institutionName,
+    institutionName: resolvedInstitutionName,
     externalItemId: itemId,
     status: "active",
     consentExpiresAt: consentExpiresAt ?? conn?.consentExpiresAt ?? null,
@@ -278,32 +377,49 @@ export async function syncPluggyItem(
   let cardsSynced = 0;
   let transactionsSynced = 0;
   const syncedCardIds: string[] = [];
+  const cardBalanceInfo = new Map<
+    string,
+    { reportedBalanceCents: number; dueMonth: string; closingDay: number; dueDay: number }
+  >();
 
   for (const ra of remoteAccounts) {
     const isCredit = ra.type?.toUpperCase() === "CREDIT";
     let localAccountId: string | null = null;
     let localCardId: string | null = null;
+    let activeClosingDay: number | undefined;
 
     if (isCredit) {
       const existing = existingCards.find((c) => c.externalCardId === ra.id);
       const rawLast4 = (ra.number ?? "").replace(/\D/g, "").slice(-4);
-      const dueDay = ra.creditData?.balanceDueDate
-        ? Number(ra.creditData.balanceDueDate.slice(8, 10)) || 10
-        : existing?.dueDay ?? 10;
-      const closingDay = ra.creditData?.balanceCloseDate
-        ? Number(ra.creditData.balanceCloseDate.slice(8, 10)) || 3
-        : existing?.closingDay ?? Math.max(1, dueDay - 7);
+      const dueDay = Math.max(
+        1,
+        Math.min(
+          31,
+          ra.creditData?.balanceDueDate
+            ? Number(ra.creditData.balanceDueDate.slice(8, 10)) || 10
+            : existing?.dueDay ?? 10,
+        ),
+      );
+      const closingDay = Math.max(
+        1,
+        Math.min(
+          31,
+          ra.creditData?.balanceCloseDate
+            ? Number(ra.creditData.balanceCloseDate.slice(8, 10)) || 3
+            : existing?.closingDay ?? Math.max(1, dueDay - 7),
+        ),
+      );
       const card = await repo.saveCreditCard(userId, {
         id: existing?.id ?? crypto.randomUUID(),
         userId,
         connectionId: conn.id,
-        name: ra.name || `Cartão ${institutionName}`,
-        institution: institutionName,
+        name: existing?.name || ra.name || `Cartão ${resolvedInstitutionName}`,
+        institution: existing?.institution || resolvedInstitutionName,
         brand: ra.creditData?.brand || existing?.brand || "Mastercard",
         last4: rawLast4.length === 4 ? rawLast4 : existing?.last4 ?? "0000",
         limitCents: Math.round((ra.creditData?.creditLimit ?? 0) * 100),
-        closingDay: Math.max(1, Math.min(31, closingDay)),
-        dueDay: Math.max(1, Math.min(31, dueDay)),
+        closingDay,
+        dueDay,
         color: existing?.color ?? "#D4B475",
         defaultAccountId: existing?.defaultAccountId ?? null,
         externalCardId: ra.id,
@@ -311,7 +427,17 @@ export async function syncPluggyItem(
         createdAt: existing?.createdAt ?? nowIso,
       });
       localCardId = card.id;
+      activeClosingDay = closingDay;
       syncedCardIds.push(card.id);
+      cardBalanceInfo.set(card.id, {
+        reportedBalanceCents: Math.max(0, Math.round((ra.balance ?? 0) * 100)),
+        dueMonth:
+          ra.creditData?.balanceDueDate && /^\d{4}-\d{2}/.test(ra.creditData.balanceDueDate)
+            ? ra.creditData.balanceDueDate.slice(0, 7)
+            : currentMonthKey(),
+        closingDay,
+        dueDay,
+      });
       cardsSynced += 1;
     } else {
       const existing = existingAccounts.find((a) => a.externalAccountId === ra.id);
@@ -319,8 +445,8 @@ export async function syncPluggyItem(
         id: existing?.id ?? crypto.randomUUID(),
         userId,
         connectionId: conn.id,
-        name: ra.name || institutionName,
-        institution: institutionName,
+        name: existing?.name || ra.name || resolvedInstitutionName,
+        institution: existing?.institution || resolvedInstitutionName,
         type: ra.subtype?.toUpperCase() === "SAVINGS_ACCOUNT" ? "savings" : "checking",
         balanceCents: Math.round((ra.balance ?? 0) * 100),
         currency: ra.currencyCode ?? "BRL",
@@ -335,13 +461,16 @@ export async function syncPluggyItem(
     }
 
     try {
-      const txRes = await fetch(
-        `${PLUGGY_BASE_URL}/transactions?accountId=${encodeURIComponent(ra.id)}&pageSize=200`,
-        { headers, signal: AbortSignal.timeout(15_000) },
-      );
-      if (txRes.ok) {
+      let nextUrl: string | null = `${PLUGGY_BASE_URL}/v2/transactions?accountId=${encodeURIComponent(ra.id)}`;
+      for (let page = 0; page < 5 && nextUrl; page += 1) {
+        const txRes = await fetch(nextUrl, {
+          headers,
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!txRes.ok) break;
         const txPayload = (await txRes.json()) as {
           results?: PluggyTransactionPayload[];
+          next?: string | null;
         };
         const mapped = (txPayload.results ?? [])
           .map((t) =>
@@ -350,6 +479,7 @@ export async function syncPluggyItem(
               accountId: localAccountId,
               creditCardId: localCardId,
               categories,
+              closingDay: activeClosingDay,
             }),
           )
           .filter((t): t is TransactionRecord => t !== null);
@@ -357,13 +487,40 @@ export async function syncPluggyItem(
           const bulk = await repo.saveTransactionsBulk(userId, mapped);
           transactionsSynced += bulk.inserted;
         }
+        nextUrl = resolveNextPluggyTransactionsUrl(txPayload.next);
       }
     } catch {
     }
   }
 
   for (const cardId of syncedCardIds) {
-    await recalculateCardInvoices(repo, userId, cardId);
+    const updatedInvoices = await recalculateCardInvoices(repo, userId, cardId);
+    const info = cardBalanceInfo.get(cardId);
+    if (info && info.reportedBalanceCents > 0) {
+      const existing = updatedInvoices.find((i) => i.referenceMonth === info.dueMonth);
+      const currentOpen = existing ? Math.max(0, existing.totalCents - existing.paidCents) : 0;
+      if (!existing || currentOpen < info.reportedBalanceCents) {
+        const { closingDate, dueDate } = resolveInvoiceDates(
+          info.dueMonth,
+          info.closingDay,
+          info.dueDay,
+        );
+        const paidCents = existing?.paidCents ?? 0;
+        const totalCents = paidCents + info.reportedBalanceCents;
+        await repo.saveInvoice(userId, {
+          id: existing?.id ?? crypto.randomUUID(),
+          userId,
+          creditCardId: cardId,
+          referenceMonth: info.dueMonth,
+          closingDate,
+          dueDate,
+          totalCents,
+          paidCents,
+          status: computeInvoiceStatus({ closingDate, dueDate, totalCents, paidCents }),
+          createdAt: existing?.createdAt ?? nowIso,
+        });
+      }
+    }
   }
 
   let investmentsSynced = 0;
@@ -388,9 +545,9 @@ export async function syncPluggyItem(
           accountId: existing?.accountId ?? null,
           connectionId: conn.id,
           assetClass: mapPluggyAssetClass(ri.type),
-          name: ri.name || "Ativo Open Finance",
+          name: existing?.name || ri.name || "Ativo Open Finance",
           ticker: ri.code ?? existing?.ticker ?? null,
-          institution: ri.institution?.name || institutionName,
+          institution: existing?.institution || ri.institution?.name || resolvedInstitutionName,
           quantity: String(ri.quantity ?? 1),
           investedCents: Math.max(0, Math.round(investedValue * 100)),
           currentValueCents: Math.max(0, Math.round(currentValue * 100)),

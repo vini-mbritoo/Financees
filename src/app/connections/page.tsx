@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Link2, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { CheckCircle2, Link2, Pencil, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { Badge, Button, Card, Field, Input, MoneyValue, Select, Skeleton } from "@/components/ui/primitives";
+import { Badge, Button, Card, Field, Input, Modal, MoneyValue, Select, Skeleton } from "@/components/ui/primitives";
 import { formatDateBR } from "@/lib/dates";
 import type {
   AccountRecord,
@@ -53,6 +53,39 @@ export default function ConnectionsPage() {
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const [importErr, setImportErr] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+
+  const [editingConn, setEditingConn] = useState<BankConnectionRecord | null>(null);
+  const [editConnName, setEditConnName] = useState("");
+  const [editConnErr, setEditConnErr] = useState<string | null>(null);
+  const [editConnSaving, setEditConnSaving] = useState(false);
+
+  const handleRenameConnection = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingConn) return;
+    const trimmed = editConnName.trim();
+    if (trimmed.length < 2) {
+      setEditConnErr("Informe ao menos 2 caracteres.");
+      return;
+    }
+    setEditConnErr(null);
+    setEditConnSaving(true);
+    try {
+      const res = await fetch(`/api/v1/connections/${editingConn.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ institutionName: trimmed }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setEditConnErr(json.error?.message ?? "Não foi possível renomear a conexão.");
+        return;
+      }
+      setEditingConn(null);
+      await load();
+    } finally {
+      setEditConnSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -466,6 +499,18 @@ export default function ConnectionsPage() {
                       <Badge tone="positive">Ativa</Badge>
                       <button
                         type="button"
+                        onClick={() => {
+                          setEditingConn(c);
+                          setEditConnName(c.institutionName);
+                          setEditConnErr(null);
+                        }}
+                        aria-label={`Renomear conexão ${c.institutionName}`}
+                        className="p-1 text-text-secondary hover:text-text-primary cursor-pointer"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={async () => {
                           await fetch(`/api/v1/connections/${c.id}`, { method: "DELETE" });
                           load();
@@ -501,6 +546,33 @@ export default function ConnectionsPage() {
           </Card>
         </div>
       </div>
+
+      <Modal
+        open={Boolean(editingConn)}
+        onClose={() => setEditingConn(null)}
+        title="Renomear conexão"
+      >
+        <form onSubmit={handleRenameConnection} className="space-y-4">
+          <Field label="Nome exibido" htmlFor="conn-rename">
+            <Input
+              id="conn-rename"
+              value={editConnName}
+              onChange={(e) => setEditConnName(e.target.value)}
+              placeholder="Ex.: Nubank Principal"
+              required
+            />
+          </Field>
+          {editConnErr && <p className="text-xs text-danger">{editConnErr}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setEditingConn(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={editConnSaving}>
+              {editConnSaving ? "Salvando..." : "Salvar nome"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </AppShell>
   );
 }

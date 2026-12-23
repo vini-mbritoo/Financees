@@ -64,6 +64,81 @@ describe("open-finance-pluggy mapping", () => {
     expect(cardTx?.creditCardId).toBe("card-1");
   });
 
+  it("maps v2 creditCardMetadata installments and invoice payments", () => {
+    const inst1 = normalizePluggyTransaction(
+      {
+        id: "tx-inst-1",
+        description: "Loja Tech 1/6",
+        amount: 100,
+        date: "2026-12-12T10:00:00Z",
+        creditCardMetadata: {
+          billForecastDate: "2026-12",
+          purchaseDate: "2026-11-11T03:11:31.001Z",
+          totalInstallments: 6,
+          installmentNumber: 1,
+        },
+      },
+      {
+        userId: "user-1",
+        accountId: null,
+        creditCardId: "card-1",
+        categories: DEFAULT_SYSTEM_CATEGORIES,
+        closingDay: 3,
+      },
+    );
+    const inst6 = normalizePluggyTransaction(
+      {
+        id: "tx-inst-6",
+        description: "Loja Tech 6/6",
+        amount: 100,
+        date: "2027-05-12T10:00:00Z",
+        creditCardMetadata: {
+          billForecastDate: "2027-05",
+          purchaseDate: "2026-11-11T03:11:31.001Z",
+          totalInstallments: 6,
+          installmentNumber: 6,
+        },
+      },
+      {
+        userId: "user-1",
+        accountId: null,
+        creditCardId: "card-1",
+        categories: DEFAULT_SYSTEM_CATEGORIES,
+        closingDay: 3,
+      },
+    );
+
+    expect(inst1?.competenceDate).toBe("2026-12-01");
+    expect(inst6?.competenceDate).toBe("2027-05-01");
+    expect(inst1?.installmentNumber).toBe(1);
+    expect(inst1?.installmentTotal).toBe(6);
+    expect(inst6?.installmentNumber).toBe(6);
+    expect(inst1?.installmentGroupId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(inst1?.installmentGroupId).toBe(inst6?.installmentGroupId);
+
+    const paymentTx = normalizePluggyTransaction(
+      {
+        id: "tx-pay-1",
+        description: "Pagamento recebido",
+        amount: -850,
+        date: "2026-12-10T12:00:00Z",
+        type: "CREDIT",
+      },
+      {
+        userId: "user-1",
+        accountId: null,
+        creditCardId: "card-1",
+        categories: DEFAULT_SYSTEM_CATEGORIES,
+        closingDay: 3,
+      },
+    );
+    expect(paymentTx?.type).toBe("invoice_payment");
+    expect(paymentTx?.amountCents).toBe(85000);
+    expect(paymentTx?.categoryId).toBeNull();
+  });
+
   it("verifies official Pluggy t=...,v1=... signature, anti-replay, and custom secret header", () => {
     const secret = "whsec_test_secret_123456";
     process.env.PLUGGY_WEBHOOK_SECRET = secret;

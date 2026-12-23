@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, CreditCard, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, CreditCard, Pencil, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   Badge,
@@ -54,6 +54,59 @@ export default function CardsPage() {
   } | null>(null);
   const [payAccountId, setPayAccountId] = useState("");
   const [payAmount, setPayAmount] = useState("");
+
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [eName, setEName] = useState("");
+  const [eInst, setEInst] = useState("");
+  const [eLimit, setELimit] = useState("");
+  const [eClosing, setEClosing] = useState("");
+  const [eDue, setEDue] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const openEditCard = (card: CardSummaryDTO["card"]) => {
+    setEditingCardId(card.id);
+    setEName(card.name);
+    setEInst(card.institution);
+    setELimit((card.limitCents / 100).toFixed(2).replace(".", ","));
+    setEClosing(String(card.closingDay));
+    setEDue(String(card.dueDay));
+    setEditError(null);
+  };
+
+  const handleEditCard = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingCardId) return;
+    const limitCents = parseBRLToCents(eLimit);
+    if (limitCents === null || limitCents < 0) {
+      setEditError("Limite inválido.");
+      return;
+    }
+    setEditError(null);
+    setEditSaving(true);
+    try {
+      const res = await fetch(`/api/v1/cards/${editingCardId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: eName.trim(),
+          institution: eInst.trim(),
+          limitCents,
+          closingDay: Number(eClosing),
+          dueDay: Number(eDue),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setEditError(json.error?.message ?? "Erro ao atualizar cartão.");
+        return;
+      }
+      setEditingCardId(null);
+      await load();
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -245,14 +298,24 @@ export default function CardsPage() {
                     Fecha dia {active.card.closingDay} · Vence dia {active.card.dueDay}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCard(active.card.id)}
-                  aria-label={`Excluir cartão ${active.card.name}`}
-                  className="rounded-md p-2 text-text-secondary hover:bg-elevated hover:text-danger cursor-pointer"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditCard(active.card)}
+                    aria-label={`Editar cartão ${active.card.name}`}
+                    className="rounded-md p-2 text-text-secondary hover:bg-elevated hover:text-text-primary cursor-pointer"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCard(active.card.id)}
+                    aria-label={`Excluir cartão ${active.card.name}`}
+                    className="rounded-md p-2 text-text-secondary hover:bg-elevated hover:text-danger cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="flex max-w-full min-w-0 gap-2 overflow-x-auto pb-2">
@@ -479,6 +542,72 @@ export default function CardsPage() {
               Cancelar
             </Button>
             <Button type="submit">Confirmar pagamento</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingCardId)}
+        onClose={() => setEditingCardId(null)}
+        title="Editar cartão"
+      >
+        <form onSubmit={handleEditCard} className="space-y-4">
+          <Field label="Nome do cartão" htmlFor="ec-name">
+            <Input
+              id="ec-name"
+              value={eName}
+              onChange={(e) => setEName(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Instituição" htmlFor="ec-inst">
+            <Input
+              id="ec-inst"
+              value={eInst}
+              onChange={(e) => setEInst(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Limite total (R$)" htmlFor="ec-limit">
+            <Input
+              id="ec-limit"
+              value={eLimit}
+              onChange={(e) => setELimit(e.target.value)}
+              required
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Dia fechamento" htmlFor="ec-close">
+              <Input
+                id="ec-close"
+                type="number"
+                min={1}
+                max={31}
+                value={eClosing}
+                onChange={(e) => setEClosing(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label="Dia vencimento" htmlFor="ec-due">
+              <Input
+                id="ec-due"
+                type="number"
+                min={1}
+                max={31}
+                value={eDue}
+                onChange={(e) => setEDue(e.target.value)}
+                required
+              />
+            </Field>
+          </div>
+          {editError && <p className="text-xs text-danger">{editError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setEditingCardId(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={editSaving}>
+              {editSaving ? "Salvando..." : "Salvar alterações"}
+            </Button>
           </div>
         </form>
       </Modal>

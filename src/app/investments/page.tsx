@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { PiggyBank, Plus, Trash2 } from "lucide-react";
+import { Pencil, PiggyBank, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import {
   Badge,
@@ -34,6 +34,54 @@ export default function InvestmentsPage() {
   const [current, setCurrent] = useState("");
   const [liquidityDays, setLiquidityDays] = useState("0");
   const [error, setError] = useState<string | null>(null);
+
+  const [editingInv, setEditingInv] = useState<InvestmentRecord | null>(null);
+  const [eName, setEName] = useState("");
+  const [eInvested, setEInvested] = useState("");
+  const [eCurrent, setECurrent] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+
+  const openEdit = (item: InvestmentRecord) => {
+    setEditingInv(item);
+    setEName(item.name);
+    setEInvested((item.investedCents / 100).toFixed(2).replace(".", ","));
+    setECurrent((item.currentValueCents / 100).toFixed(2).replace(".", ","));
+    setEditError(null);
+  };
+
+  const handleEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingInv) return;
+    const invCents = parseBRLToCents(eInvested);
+    const currCents = parseBRLToCents(eCurrent);
+    if (invCents === null || currCents === null || invCents < 0 || currCents < 0) {
+      setEditError("Informe valores válidos em reais.");
+      return;
+    }
+    setEditError(null);
+    setEditSaving(true);
+    try {
+      const res = await fetch(`/api/v1/investments/${editingInv.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: eName.trim(),
+          investedCents: invCents,
+          currentValueCents: currCents,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setEditError(json.error?.message ?? "Erro ao atualizar ativo.");
+        return;
+      }
+      setEditingInv(null);
+      await load();
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -265,7 +313,15 @@ export default function InvestmentsPage() {
                           >
                             {formatPercent(pct, { signed: true })}
                           </td>
-                          <td className="px-3 py-3 text-right">
+                          <td className="px-3 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(item)}
+                              aria-label={`Editar ${item.name}`}
+                              className="rounded-md p-1.5 text-text-secondary hover:bg-elevated hover:text-text-primary cursor-pointer"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleDelete(item.id)}
@@ -367,6 +423,50 @@ export default function InvestmentsPage() {
               Cancelar
             </Button>
             <Button type="submit">Salvar ativo</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingInv)}
+        onClose={() => setEditingInv(null)}
+        title="Editar investimento"
+      >
+        <form onSubmit={handleEdit} className="space-y-4">
+          <Field label="Nome do ativo" htmlFor="einv-name">
+            <Input
+              id="einv-name"
+              value={eName}
+              onChange={(e) => setEName(e.target.value)}
+              required
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Aplicado (R$)" htmlFor="einv-inv">
+              <Input
+                id="einv-inv"
+                value={eInvested}
+                onChange={(e) => setEInvested(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label="Atual (R$)" htmlFor="einv-curr">
+              <Input
+                id="einv-curr"
+                value={eCurrent}
+                onChange={(e) => setECurrent(e.target.value)}
+                required
+              />
+            </Field>
+          </div>
+          {editError && <p className="text-xs text-danger">{editError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setEditingInv(null)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={editSaving}>
+              {editSaving ? "Salvando..." : "Salvar alterações"}
+            </Button>
           </div>
         </form>
       </Modal>
